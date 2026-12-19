@@ -1,8 +1,11 @@
 """Firebase Cloud Firestore database layer for FRS (Face Recognition System).
 
-Reads ``FIREBASE_SERVICE_ACCOUNT_JSON`` from the environment, parses it with
-``json.loads``, normalizes escaped newlines in ``private_key``, and initializes
-``firebase_admin`` safely (checking ``if not firebase_admin._apps:``).
+Reads three separate environment variables to avoid JSON-blob escaping issues:
+- ``FIREBASE_PROJECT_ID``
+- ``FIREBASE_CLIENT_EMAIL``
+- ``FIREBASE_PRIVATE_KEY``
+
+Initializes ``firebase_admin`` safely (checking ``if not firebase_admin._apps:``).
 
 Collections
 -----------
@@ -17,7 +20,6 @@ Collections
 from __future__ import annotations
 
 import base64
-import json
 import os
 import zlib
 from datetime import datetime
@@ -61,36 +63,30 @@ def _ensure_client():
         _init_error = "firebase-admin package is not installed."
         return None
 
-    raw = (
-        os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
-        or os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSO")
-        or ""
-    ).strip()
-    if not raw:
-        _init_error = "FIREBASE_SERVICE_ACCOUNT_JSON is not set in Vercel Environment Variables."
+    project_id = os.environ.get("FIREBASE_PROJECT_ID", "").strip()
+    client_email = os.environ.get("FIREBASE_CLIENT_EMAIL", "").strip()
+    private_key = os.environ.get("FIREBASE_PRIVATE_KEY", "")
+
+    missing = []
+    if not project_id:
+        missing.append("FIREBASE_PROJECT_ID")
+    if not client_email:
+        missing.append("FIREBASE_CLIENT_EMAIL")
+    if not private_key.strip():
+        missing.append("FIREBASE_PRIVATE_KEY")
+
+    if missing:
+        _init_error = f"Missing Firebase environment variable(s): {', '.join(missing)}"
         return None
 
     try:
-        # Strip accidental wrapping single/double quotes around the env var
-        while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-            raw = raw[1:-1].strip()
-
-        # Support Base64-encoded service account JSON when not starting with '{'
-        if not raw.startswith("{"):
-            compact = "".join(raw.split())
-            pad = len(compact) % 4
-            if pad:
-                compact += "=" * (4 - pad)
-            raw = base64.b64decode(compact).decode("utf-8").strip()
-            while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-                raw = raw[1:-1].strip()
-
-        # Allow raw newlines/control characters inside JSON strings
-        cred_dict = json.loads(raw, strict=False)
-        if not isinstance(cred_dict, dict):
-            raise ValueError("Service account JSON must be an object.")
-        if isinstance(cred_dict.get("private_key"), str):
-            cred_dict["private_key"] = cred_dict["private_key"].replace("\\n", "\n")
+        cred_dict = {
+            "type": "service_account",
+            "project_id": project_id,
+            "client_email": client_email,
+            "private_key": private_key.strip().strip('"').strip("'").replace("\\n", "\n"),
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
 
         if not firebase_admin._apps:
             cred = credentials.Certificate(cred_dict)
@@ -110,7 +106,7 @@ def _require_client():
     if client is None:
         raise RuntimeError(
             _init_error
-            or "Firebase Firestore is not configured. Set FIREBASE_SERVICE_ACCOUNT_JSON."
+            or "Firebase Firestore is not configured. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY."
         )
     return client
 

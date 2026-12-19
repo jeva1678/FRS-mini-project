@@ -46,6 +46,13 @@
         {% endif %}
       {% endwith %}
 
+      {% if db_configured is defined and not db_configured %}
+        <div class="db-warning-banner" role="alert">
+          <strong>Firebase warning:</strong>
+          {{ db_error or 'Missing Firebase environment variables: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY.' }}
+        </div>
+      {% endif %}
+
       {% if error %}
         <div class="auth-alert error" role="alert">{{ error }}</div>
       {% endif %}
@@ -163,8 +170,8 @@
       <ul>
         <li>Salted password hashing with Werkzeug</li>
         <li>Protected Flask session routes</li>
-        <li>OpenCV + NumPy + scikit-learn PCA engine</li>
-        <li>SQLite persistence &amp; CSV attendance export</li>
+        <li>OpenCV + NumPy PCA (Eigenfaces) engine</li>
+        <li>Firebase Cloud Firestore persistence &amp; CSV export</li>
       </ul>
     </aside>
   </main>

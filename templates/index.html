@@ -59,10 +59,8 @@
       >
         <strong>Firebase warning:</strong>
         <span id="db-warning-text">
-          {{ db_error or 'FIREBASE_SERVICE_ACCOUNT_JSON is not set in Vercel Environment Variables.' }}
+          {{ db_error or 'Missing Firebase environment variable(s): FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY' }}
         </span>
-        Add your Firebase service account JSON (raw or Base64-encoded) in Vercel Environment Variables
-        so teachers, students, face samples, attendance, and the trained PCA model persist permanently.
       </div>
 
       <!-- ==================== TAB 1: ENROLL STUDENT ==================== -->

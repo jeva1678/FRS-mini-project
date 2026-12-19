@@ -138,6 +138,17 @@ def _build_student_payload(student: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def _login_ctx(**extra) -> dict:
+    ctx = {
+        "default_username": db.DEFAULT_TEACHER_USERNAME,
+        "default_password": db.DEFAULT_TEACHER_PASSWORD,
+        "db_configured": db.is_db_configured(),
+        "db_error": db.get_db_error(),
+    }
+    ctx.update(extra)
+    return ctx
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if _current_teacher() is not None and request.method == "GET":
@@ -150,43 +161,38 @@ def login():
         if not username or not password:
             return render_template(
                 "login.html",
-                active_mode="login",
-                error="Please enter both username and password.",
-                login_username=username,
-                default_username=db.DEFAULT_TEACHER_USERNAME,
-                default_password=db.DEFAULT_TEACHER_PASSWORD,
+                **_login_ctx(
+                    active_mode="login",
+                    error="Please enter both username and password.",
+                    login_username=username,
+                ),
             ), 400
 
         if not db.is_db_configured():
             return render_template(
                 "login.html",
-                active_mode="login",
-                error=db.get_db_error() or "Firebase Firestore is not configured. Set FIREBASE_SERVICE_ACCOUNT_JSON.",
-                login_username=username,
-                default_username=db.DEFAULT_TEACHER_USERNAME,
-                default_password=db.DEFAULT_TEACHER_PASSWORD,
+                **_login_ctx(
+                    active_mode="login",
+                    error=db.get_db_error() or "Missing Firebase environment variables.",
+                    login_username=username,
+                ),
             ), 503
 
         teacher = db.verify_teacher_credentials(username, password)
         if not teacher:
             return render_template(
                 "login.html",
-                active_mode="login",
-                error="Invalid username or password.",
-                login_username=username,
-                default_username=db.DEFAULT_TEACHER_USERNAME,
-                default_password=db.DEFAULT_TEACHER_PASSWORD,
+                **_login_ctx(
+                    active_mode="login",
+                    error="Invalid username or password.",
+                    login_username=username,
+                ),
             ), 401
 
         _set_teacher_session(teacher)
         return redirect(url_for("index"))
 
-    return render_template(
-        "login.html",
-        active_mode="login",
-        default_username=db.DEFAULT_TEACHER_USERNAME,
-        default_password=db.DEFAULT_TEACHER_PASSWORD,
-    )
+    return render_template("login.html", **_login_ctx(active_mode="login"))
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -201,14 +207,12 @@ def register():
         password = request.form.get("password") or ""
         confirm_password = request.form.get("confirm_password") or ""
 
-        form_ctx = {
-            "active_mode": "register",
-            "reg_full_name": full_name,
-            "reg_username": username,
-            "reg_department": department,
-            "default_username": db.DEFAULT_TEACHER_USERNAME,
-            "default_password": db.DEFAULT_TEACHER_PASSWORD,
-        }
+        form_ctx = _login_ctx(
+            active_mode="register",
+            reg_full_name=full_name,
+            reg_username=username,
+            reg_department=department,
+        )
 
         if not full_name or not username or not password:
             return render_template("login.html", error="Full name, username, and password are required.", **form_ctx), 400
@@ -240,12 +244,7 @@ def register():
         _set_teacher_session(teacher)
         return redirect(url_for("index"))
 
-    return render_template(
-        "login.html",
-        active_mode="register",
-        default_username=db.DEFAULT_TEACHER_USERNAME,
-        default_password=db.DEFAULT_TEACHER_PASSWORD,
-    )
+    return render_template("login.html", **_login_ctx(active_mode="register"))
 
 
 @app.route("/logout", methods=["GET", "POST"])
