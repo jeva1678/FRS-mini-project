@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local runtime artifacts
+frs.db
+frs.db-journal
+eigenfaces_model.npz
+.flask_secret
+
+# Enrolled student face photos (uncomment if you want to keep dataset private)
+# dataset/*/
+!dataset/.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

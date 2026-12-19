@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRS — Face Recognition System | Teacher Login</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body class="auth-body">
+  <main class="auth-layout">
+    <section class="auth-card" aria-label="Teacher authentication">
+      <div class="auth-brand">
+        <div class="brand-icon" aria-hidden="true">FRS</div>
+        <div>
+          <h1>FRS — Face Recognition System</h1>
+          <p class="brand-sub">Teacher Portal · PCA &amp; Eigenfaces</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button
+          type="button"
+          class="auth-tab {{ 'active' if active_mode != 'register' else '' }}"
+          data-auth-tab="login"
+          role="tab"
+          aria-selected="{{ 'true' if active_mode != 'register' else 'false' }}"
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          class="auth-tab {{ 'active' if active_mode == 'register' else '' }}"
+          data-auth-tab="register"
+          role="tab"
+          aria-selected="{{ 'true' if active_mode == 'register' else 'false' }}"
+        >
+          Register Teacher
+        </button>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <div class="auth-alert {{ 'success' if category == 'success' else 'info' }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% if error %}
+        <div class="auth-alert error" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <!-- Login Form -->
+      <form
+        id="login-form"
+        class="form-stack {{ 'hidden' if active_mode == 'register' else '' }}"
+        method="POST"
+        action="{{ url_for('login') }}"
+        novalidate
+      >
+        <label class="field">
+          <span>Username</span>
+          <input
+            type="text"
+            name="username"
+            autocomplete="username"
+            placeholder="Enter your username"
+            value="{{ login_username or '' }}"
+            required
+          />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            placeholder="Enter your password"
+            required
+          />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Sign In to Dashboard</button>
+
+        <div class="default-creds-box">
+          <strong>Default Demo Teacher Account</strong>
+          <p>Username: <code>{{ default_username }}</code> &nbsp;|&nbsp; Password: <code>{{ default_password }}</code></p>
+        </div>
+      </form>
+
+      <!-- Register Teacher Form -->
+      <form
+        id="register-form"
+        class="form-stack {{ 'hidden' if active_mode != 'register' else '' }}"
+        method="POST"
+        action="{{ url_for('register') }}"
+        novalidate
+      >
+        <label class="field">
+          <span>Full Name *</span>
+          <input
+            type="text"
+            name="full_name"
+            placeholder="e.g., Dr. Priya Nair"
+            value="{{ reg_full_name or '' }}"
+            required
+          />
+        </label>
+        <label class="field">
+          <span>Username *</span>
+          <input
+            type="text"
+            name="username"
+            autocomplete="username"
+            placeholder="e.g., priya_math"
+            value="{{ reg_username or '' }}"
+            required
+          />
+          <small class="hint-text">3–32 chars (letters, numbers, <code>.</code>, <code>-</code>, <code>_</code>).</small>
+        </label>
+        <label class="field">
+          <span>Department</span>
+          <input
+            type="text"
+            name="department"
+            placeholder="e.g., Mathematics"
+            value="{{ reg_department or '' }}"
+          />
+        </label>
+        <div class="inline-controls">
+          <label class="field">
+            <span>Password *</span>
+            <input
+              type="password"
+              name="password"
+              autocomplete="new-password"
+              placeholder="Min. 6 characters"
+              required
+            />
+          </label>
+          <label class="field">
+            <span>Confirm Password *</span>
+            <input
+              type="password"
+              name="confirm_password"
+              autocomplete="new-password"
+              placeholder="Repeat password"
+              required
+            />
+          </label>
+        </div>
+        <button type="submit" class="btn btn-accent btn-block">Create Teacher Account</button>
+      </form>
+    </section>
+
+    <aside class="auth-side-note">
+      <h2>College Mathematics Mini-Project</h2>
+      <p>
+        Secure teacher workspace for enrolling students, training the
+        <strong>PCA (Eigenfaces)</strong> recognition model, taking webcam or
+        photo-based attendance, and reviewing records with live linear algebra
+        visualizations.
+      </p>
+      <ul>
+        <li>Salted password hashing with Werkzeug</li>
+        <li>Protected Flask session routes</li>
+        <li>OpenCV + NumPy + scikit-learn PCA engine</li>
+        <li>SQLite persistence &amp; CSV attendance export</li>
+      </ul>
+    </aside>
+  </main>
+
+  <script>
+    (() => {
+      const tabs = document.querySelectorAll("[data-auth-tab]");
+      const loginForm = document.getElementById("login-form");
+      const registerForm = document.getElementById("register-form");
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const mode = tab.dataset.authTab;
+          tabs.forEach((t) => {
+            const active = t === tab;
+            t.classList.toggle("active", active);
+            t.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          loginForm.classList.toggle("hidden", mode !== "login");
+          registerForm.classList.toggle("hidden", mode !== "register");
+          const targetPath = mode === "register" ? "/register" : "/login";
+          if (window.location.pathname !== targetPath) {
+            window.history.replaceState({}, "", targetPath);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

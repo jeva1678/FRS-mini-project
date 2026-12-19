@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRS — Face Recognition System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">FRS</div>
+        <div>
+          <h1>FRS</h1>
+          <p class="brand-sub">Face Recognition System</p>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Main navigation">
+        <button class="nav-btn active" data-tab="enroll">
+          <span class="nav-dot"></span> Enroll Student
+        </button>
+        <button class="nav-btn" data-tab="attendance">
+          <span class="nav-dot"></span> Take Attendance
+        </button>
+        <button class="nav-btn" data-tab="review">
+          <span class="nav-dot"></span> Review Attendance
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="teacher-chip">
+          <div class="teacher-avatar">{{ (teacher.full_name[:1] if teacher and teacher.full_name else 'T') | upper }}</div>
+          <div class="teacher-meta">
+            <strong>{{ teacher.full_name if teacher else 'Teacher' }}</strong>
+            <span>@{{ teacher.username if teacher else 'teacher' }}</span>
+          </div>
+        </div>
+
+        <div id="model-status-pill" class="status-pill untrained">
+          <span class="pill-dot"></span>
+          <span id="model-status-text">Model untrained</span>
+        </div>
+
+        <form method="POST" action="{{ url_for('logout') }}">
+          <button type="submit" class="btn btn-logout btn-block">Logout</button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- ==================== TAB 1: ENROLL STUDENT ==================== -->
+      <section id="tab-enroll" class="tab-panel active">
+        <header class="page-header">
+          <div>
+            <h2>Enroll Student</h2>
+            <p class="subtitle">Register students, capture face samples into <code>dataset/</code>, and train the PCA (Eigenfaces) model</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" data-go-tab="attendance">Go to Take Attendance →</button>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <!-- Registration Form -->
+          <article class="card">
+            <div class="card-header">
+              <h3>1. Student Details</h3>
+            </div>
+            <form id="student-form" class="form-stack">
+              <label class="field">
+                <span>Student Name *</span>
+                <input type="text" id="input-name" placeholder="e.g., Aarav Sharma" required />
+              </label>
+              <div class="inline-controls">
+                <label class="field">
+                  <span>Roll Number *</span>
+                  <input type="text" id="input-roll" placeholder="e.g., CS101" required />
+                </label>
+                <label class="field">
+                  <span>Section / Class *</span>
+                  <input type="text" id="input-section" placeholder="e.g., B.Sc Maths - A" required />
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-block">Save Student Details</button>
+              </div>
+              <p class="hint-text" style="margin:0;">
+                Saved to SQLite (<code>students</code> table). Next, capture 10–15 face snapshots —
+                OpenCV Haar Cascade detects each face, converts to grayscale, resizes to <code>100×100</code>,
+                and saves to <code>dataset/&lt;roll_number&gt;/</code>.
+              </p>
+            </form>
+          </article>
+
+          <!-- Capture / Upload Face Samples -->
+          <article class="card">
+            <div class="card-header">
+              <h3>2. Capture Face Dataset</h3>
+            </div>
+            <label class="field">
+              <span>Select Enrolled Student</span>
+              <select id="capture-student-select">
+                <option value="">— Register or select a student —</option>
+              </select>
+            </label>
+
+            <div class="mode-switch" role="tablist">
+              <button type="button" class="chip-btn active" data-capture-mode="webcam">Webcam Capture</button>
+              <button type="button" class="chip-btn" data-capture-mode="upload">Upload Photos (Fallback)</button>
+            </div>
+
+            <div id="capture-webcam-pane" class="capture-pane">
+              <div class="camera-box">
+                <video id="enroll-video" autoplay playsinline muted></video>
+                <div class="camera-placeholder" id="enroll-cam-placeholder">Camera is off — click Start Camera or Capture Faces</div>
+              </div>
+              <div class="capture-toolbar">
+                <button type="button" id="btn-enroll-cam-toggle" class="btn btn-secondary">Start Camera</button>
+                <label class="snapshot-count-label" for="enroll-snapshot-count">
+                  <span>Snapshots:</span>
+                  <select id="enroll-snapshot-count" aria-label="Number of face snapshots">
+                    <option value="10">10</option>
+                    <option value="12" selected>12</option>
+                    <option value="15">15</option>
+                  </select>
+                </label>
+                <button type="button" id="btn-enroll-capture-faces" class="btn btn-primary">Capture Faces</button>
+              </div>
+              <div id="capture-progress-wrap" class="hidden" style="margin-top:10px;">
+                <div style="display:flex;justify-content:space-between;font-size:0.82rem;color:var(--text-muted);">
+                  <span id="capture-progress-label">Capturing snapshots...</span>
+                  <strong id="capture-progress-count">0 / 12</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="capture-progress-bar" class="progress-fill" style="width:0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="capture-upload-pane" class="capture-pane hidden">
+              <label class="dropzone" for="student-files-input">
+                <input type="file" id="student-files-input" accept="image/*" multiple />
+                <span class="dropzone-title">Click to choose face photos</span>
+                <span class="dropzone-sub">Upload 10–15 front-facing photos per student (JPG, PNG, WEBP)</span>
+              </label>
+              <div id="selected-files-info" class="hint-text">No files selected.</div>
+              <label class="checkbox-row">
+                <input type="checkbox" id="upload-fallback-chk" />
+                <span>Use full image if Haar Cascade finds no face (for pre-cropped datasets)</span>
+              </label>
+              <button type="button" id="btn-upload-samples" class="btn btn-primary">Upload &amp; Detect Faces</button>
+            </div>
+
+            <div id="capture-feedback" class="feedback-box hidden"></div>
+            <div id="capture-previews" class="thumb-strip"></div>
+          </article>
+        </div>
+
+        <!-- Compact PCA Model Training Card -->
+        <article class="card mt-20">
+          <div class="card-header">
+            <div>
+              <h3>3. Train PCA Recognition Model (Eigenfaces)</h3>
+              <p class="hint-text" style="margin:2px 0 0;">Retrain whenever you enroll new students or add/delete face images.</p>
+            </div>
+            <span id="train-header-badge" class="badge">Not trained</span>
+          </div>
+
+          <div class="two-col">
+            <div class="form-stack">
+              <div class="inline-controls">
+                <label class="field">
+                  <span>Principal Components (<code>k</code>)</span>
+                  <input type="number" id="train-k-input" min="0" max="500" value="0" />
+                  <small class="hint-text"><code>0</code> = auto (up to 25, max <code>N − 1</code>).</small>
+                </label>
+                <label class="field">
+                  <span>L2 Threshold: <strong id="train-threshold-val">2800</strong></span>
+                  <input type="range" id="train-threshold-range" min="500" max="7000" step="50" value="2800" />
+                  <small class="hint-text">Lower = stricter match.</small>
+                </label>
+              </div>
+              <div class="btn-row" style="margin-top:0;">
+                <button type="button" id="btn-train-model" class="btn btn-primary">Train Model</button>
+                <button type="button" id="btn-save-threshold" class="btn btn-secondary">Save Threshold</button>
+              </div>
+              <div id="train-status-msg" class="feedback-box hidden"></div>
+            </div>
+
+            <div id="train-summary-body">
+              <p class="empty-state">Train the model to inspect matrix dimensions (<code>X</code>, <code>μ</code>, <code>Vₖ</code>, <code>W</code>) and variance retained.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Registered Students Grid -->
+        <article class="card mt-20">
+          <div class="card-header">
+            <h3>Registered Students</h3>
+            <span id="students-count-badge" class="badge">0 students</span>
+          </div>
+          <div id="students-grid" class="students-grid">
+            <p class="empty-state">No students registered yet.</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- ==================== TAB 2: TAKE ATTENDANCE ==================== -->
+      <section id="tab-attendance" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h2>Take Attendance</h2>
+            <p class="subtitle">Recognize faces via webcam or photo upload and mark daily attendance automatically</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" data-go-tab="review">Review Attendance →</button>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <article class="card">
+            <div class="card-header">
+              <h3>Camera / Photo Input</h3>
+              <div class="mode-switch compact">
+                <button type="button" class="chip-btn active" data-recog-mode="webcam">Webcam</button>
+                <button type="button" class="chip-btn" data-recog-mode="upload">Upload</button>
+              </div>
+            </div>
+
+            <div class="inline-controls">
+              <label class="field">
+                <span>Distance Metric</span>
+                <select id="recog-metric">
+                  <option value="euclidean">Euclidean (L2)</option>
+                  <option value="cosine">Cosine Distance (1 − cos θ)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Threshold Override</span>
+                <input type="number" id="recog-threshold" step="0.01" placeholder="Auto" />
+              </label>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="recog-automark" checked />
+              <span>Automatically mark attendance for matched students (once per day)</span>
+            </label>
+
+            <div id="recog-webcam-pane" class="capture-pane">
+              <div class="camera-box">
+                <video id="recog-video" autoplay playsinline muted></video>
+                <div class="camera-placeholder" id="recog-cam-placeholder">Camera is off</div>
+              </div>
+              <div class="btn-row">
+                <button type="button" id="btn-recog-cam-toggle" class="btn btn-secondary">Start Camera</button>
+                <button type="button" id="btn-recog-capture" class="btn btn-primary" disabled>Capture &amp; Recognize</button>
+                <button type="button" id="btn-recog-auto-toggle" class="btn btn-accent" disabled>Auto Scan: Off</button>
+              </div>
+            </div>
+
+            <div id="recog-upload-pane" class="capture-pane hidden">
+              <label class="dropzone" for="recog-file-input">
+                <input type="file" id="recog-file-input" accept="image/*" />
+                <span class="dropzone-title">Choose photo to recognize</span>
+                <span class="dropzone-sub">Supports single or group photos</span>
+              </label>
+              <div id="recog-file-name" class="hint-text">No file selected.</div>
+              <button type="button" id="btn-run-recog-upload" class="btn btn-primary">Recognize Face(s)</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>Recognition Result</h3>
+              <span id="recog-count-badge" class="badge">Ready</span>
+            </div>
+            <div id="recog-output-area">
+              <p class="empty-state">Start the webcam or upload a photo to detect faces, view Eigenface reconstruction, and mark attendance.</p>
+            </div>
+          </article>
+        </div>
+
+        <article class="card mt-20">
+          <div class="card-header">
+            <div>
+              <h3>Math View — Live PCA (Eigenfaces) Breakdown</h3>
+              <p class="hint-text" style="margin:2px 0 0;">Displays the student's grayscale image matrix dimensions, covariance matrix, top eigenvalues, and reconstructed Eigenface</p>
+            </div>
+            <span id="math-view-badge" class="badge">Awaiting capture</span>
+          </div>
+          <div id="live-math-view">
+            <p class="empty-state">Capture a frame or upload a photo above to inspect the student's <code>100×100</code> matrix transformation, top eigenvalues <code>λ</code>, and reconstructed Eigenface <code>x̂</code>.</p>
+          </div>
+        </article>
+
+        <article class="card mt-20">
+          <div class="card-header">
+            <h3>Today's Attendance Snapshot</h3>
+            <span id="today-snapshot-badge" class="badge">0 present</span>
+          </div>
+          <div id="today-recent-wrap" class="table-wrap">
+            <p class="empty-state">No attendance marked today yet.</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- ==================== TAB 3: REVIEW ATTENDANCE ==================== -->
+      <section id="tab-review" class="tab-panel">
+        <header class="page-header">
+          <div>
+            <h2>Review Attendance</h2>
+            <p class="subtitle">Search Present/Absent records by Date or Roll Number, monitor overall attendance percentages, and export to CSV</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" id="btn-export-csv" class="btn btn-primary">Export to CSV</button>
+          </div>
+        </header>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <span class="stat-label">Registered Students</span>
+            <strong id="stat-students" class="stat-value">0</strong>
+            <span class="stat-hint">Unique roll numbers</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Face Samples</span>
+            <strong id="stat-images" class="stat-value">0</strong>
+            <span class="stat-hint">100×100 grayscale in <code>dataset/</code></span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Present Today</span>
+            <strong id="stat-today" class="stat-value">0</strong>
+            <span id="stat-date" class="stat-hint">—</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Variance Retained</span>
+            <strong id="stat-variance" class="stat-value">—</strong>
+            <span id="stat-components" class="stat-hint">Train PCA model</span>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h3>Attendance Records (Present / Absent)</h3>
+            <div class="filter-bar">
+              <input type="date" id="attendance-date-filter" aria-label="Filter by date" />
+              <input type="text" id="attendance-roll-filter" placeholder="Search roll number or name..." aria-label="Search by roll number or student name" />
+              <button type="button" id="btn-clear-date-filter" class="btn btn-sm btn-secondary">Clear Filters</button>
+            </div>
+          </div>
+          <div id="attendance-table-wrap" class="table-wrap">
+            <p class="empty-state">No attendance records found.</p>
+          </div>
+        </article>
+
+        <!-- Per-Student Attendance Percentage Summary -->
+        <article class="card mt-20">
+          <div class="card-header">
+            <div>
+              <h3>Overall Attendance Percentage</h3>
+              <p class="hint-text" style="margin:2px 0 0;">Calculated across all recorded session dates</p>
+            </div>
+            <span id="total-sessions-badge" class="badge">0 session days</span>
+          </div>
+          <div id="attendance-summary-wrap" class="table-wrap">
+            <p class="empty-state">No enrolled students yet.</p>
+          </div>
+        </article>
+
+        <!-- Manual Mark Attendance Helper -->
+        <article class="card mt-20">
+          <div class="card-header">
+            <h3>Manual Attendance Entry</h3>
+          </div>
+          <form id="manual-attendance-form" class="manual-row">
+            <select id="manual-student-select" required>
+              <option value="">— Select student —</option>
+            </select>
+            <input type="date" id="manual-date-input" />
+            <button type="submit" class="btn btn-secondary">Mark Present</button>
+          </form>
+        </article>
+
+        <!-- Expandable Math Lab for Viva / Demo -->
+        <details id="math-lab-details" class="card mt-20 math-details">
+          <summary class="math-summary-toggle">
+            <div>
+              <strong>PCA / Eigenfaces Math Lab</strong>
+              <span class="hint-text" style="margin-left:8px;">Click to expand mean face, Eigenfaces, Scree Plot, 2D PCA Scatter &amp; live reconstruction</span>
+            </div>
+            <button type="button" id="btn-refresh-math" class="btn btn-sm btn-secondary">Refresh Visuals</button>
+          </summary>
+
+          <div id="math-empty-state" class="mt-20">
+            <p class="empty-state">No trained PCA model found. Enroll at least 2 face samples and click <strong>Train PCA Model</strong> in the Enroll Student tab.</p>
+          </div>
+
+          <div id="math-content" class="hidden mt-20">
+            <div class="two-col">
+              <article class="sub-card">
+                <h4 class="sub-card-title">Scree Plot &amp; Cumulative Variance</h4>
+                <canvas id="scree-canvas" width="560" height="260" class="chart-canvas"></canvas>
+              </article>
+              <article class="sub-card">
+                <h4 class="sub-card-title">2D Face Space (PC1 vs PC2)</h4>
+                <canvas id="scatter-canvas" width="560" height="260" class="chart-canvas"></canvas>
+                <div id="scatter-legend" class="legend-row"></div>
+              </article>
+            </div>
+
+            <div class="two-col mt-20">
+              <article class="sub-card">
+                <h4 class="sub-card-title">Mean Face (<code>μ</code>) &amp; Top Eigenfaces</h4>
+                <div class="eigen-section">
+                  <div class="mean-face-box">
+                    <img id="mean-face-img" alt="Mean face vector" />
+                    <span>Mean Face <code>μ</code></span>
+                  </div>
+                  <div id="eigenfaces-grid" class="eigenfaces-grid"></div>
+                </div>
+              </article>
+
+              <article class="sub-card">
+                <h4 class="sub-card-title">Live PCA Face Reconstruction</h4>
+                <div class="form-stack">
+                  <label class="field">
+                    <span>Sample Image</span>
+                    <select id="recon-sample-select"></select>
+                  </label>
+                  <label class="field">
+                    <span>Components Used: <strong id="recon-k-val">1</strong> / <span id="recon-k-max">1</span></span>
+                    <input type="range" id="recon-k-slider" min="1" max="1" value="1" />
+                  </label>
+                </div>
+                <div class="recon-compare">
+                  <figure>
+                    <img id="recon-orig-img" alt="Original face" />
+                    <figcaption>Original (<code>x</code>)</figcaption>
+                  </figure>
+                  <div class="recon-arrow">≈</div>
+                  <figure>
+                    <img id="recon-out-img" alt="Reconstructed face" />
+                    <figcaption>Reconstructed (<code>x̂ₖ</code>)</figcaption>
+                  </figure>
+                </div>
+                <div id="recon-metrics" class="metric-strip"></div>
+              </article>
+            </div>
+
+            <div class="formula-grid mt-20">
+              <div class="formula-item">
+                <strong>Mean Vector</strong>
+                <code>μ = (1 / N) · Σᵢ xᵢ</code>
+              </div>
+              <div class="formula-item">
+                <strong>Centered Matrix</strong>
+                <code>A = X − 1μᵀ ∈ ℝᴺˣᴰ</code>
+              </div>
+              <div class="formula-item">
+                <strong>SVD / Eigenfaces</strong>
+                <code>A = U Σ Vᵀ,  λⱼ = σⱼ² / (N−1)</code>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <!-- Hidden canvas used for capturing webcam frames -->
+  <canvas id="capture-canvas" class="hidden"></canvas>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
