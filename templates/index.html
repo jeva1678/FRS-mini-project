@@ -179,9 +179,9 @@
                   <small class="hint-text"><code>0</code> = auto (up to 25, max <code>N − 1</code>).</small>
                 </label>
                 <label class="field">
-                  <span>L2 Threshold: <strong id="train-threshold-val">2800</strong></span>
-                  <input type="range" id="train-threshold-range" min="500" max="7000" step="50" value="2800" />
-                  <small class="hint-text">Lower = stricter match.</small>
+                  <span>Scaled L2 Threshold: <strong id="train-threshold-val">650</strong></span>
+                  <input type="range" id="train-threshold-range" min="150" max="2000" step="25" value="650" />
+                  <small class="hint-text">Lower = stricter (scaled by √k).</small>
                 </label>
               </div>
               <div class="btn-row" style="margin-top:0;">
@@ -233,15 +233,15 @@
 
             <div class="inline-controls">
               <label class="field">
-                <span>Distance Metric</span>
+                <span>Matching Metric</span>
                 <select id="recog-metric">
-                  <option value="euclidean">Euclidean (L2)</option>
-                  <option value="cosine">Cosine Distance (1 − cos θ)</option>
+                  <option value="cosine" selected>Cosine Similarity (Recommended)</option>
+                  <option value="euclidean">Scaled L2 Distance (‖w−w̄‖/√k)</option>
                 </select>
               </label>
               <label class="field">
                 <span>Threshold Override</span>
-                <input type="number" id="recog-threshold" step="0.01" placeholder="Auto" />
+                <input type="number" id="recog-threshold" step="0.01" placeholder="Auto (0.55 min sim)" />
               </label>
             </div>
 
@@ -277,6 +277,9 @@
             <div class="card-header">
               <h3>Recognition Result</h3>
               <span id="recog-count-badge" class="badge">Ready</span>
+            </div>
+            <div id="recog-live-status" class="feedback-box" style="margin-bottom:12px;">
+              Ready — start the webcam and capture a frame to check face detection.
             </div>
             <div id="recog-output-area">
               <p class="empty-state">Start the webcam or upload a photo to detect faces, view Eigenface reconstruction, and mark attendance.</p>

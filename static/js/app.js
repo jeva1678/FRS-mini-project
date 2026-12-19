@@ -72,15 +72,33 @@
     el.classList.remove("hidden");
   }
 
-  function captureVideoFrame(videoEl) {
+  function captureVideoFrame(videoEl, quality = 0.85) {
+    // Standardize EVERY capture (Enroll & Take Attendance) to an unmirrored 640x480 frame
+    const TARGET_W = 640;
+    const TARGET_H = 480;
     const canvas = $("#capture-canvas");
-    const w = videoEl.videoWidth || 640;
-    const h = videoEl.videoHeight || 480;
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = TARGET_W;
+    canvas.height = TARGET_H;
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(videoEl, 0, 0, w, h);
-    return canvas.toDataURL("image/jpeg", 0.9);
+
+    const srcW = videoEl.videoWidth || TARGET_W;
+    const srcH = videoEl.videoHeight || TARGET_H;
+    const srcRatio = srcW / srcH;
+    const targetRatio = TARGET_W / TARGET_H;
+
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (srcRatio > targetRatio) {
+      sw = srcH * targetRatio;
+      sx = (srcW - sw) / 2;
+    } else if (srcRatio < targetRatio) {
+      sh = srcW / targetRatio;
+      sy = (srcH - sh) / 2;
+    }
+
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, TARGET_W, TARGET_H);
+    ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, TARGET_W, TARGET_H);
+    return canvas.toDataURL("image/jpeg", quality);
   }
 
   function stopStream(stream) {
@@ -149,7 +167,7 @@
       $("#today-snapshot-badge").textContent = `${data.today_present} present`;
 
       state.modelTrained = Boolean(data.model_loaded && data.model);
-      state.activeThreshold = data.active_threshold || 2800;
+      state.activeThreshold = data.active_threshold || 650;
 
       const pill = $("#model-status-pill");
       const pillText = $("#model-status-text");
@@ -174,7 +192,7 @@
 
       const range = $("#train-threshold-range");
       if (range) {
-        range.value = Math.min(7000, Math.max(500, Math.round(state.activeThreshold)));
+        range.value = Math.min(2000, Math.max(150, Math.round(state.activeThreshold)));
         $("#train-threshold-val").textContent = Math.round(state.activeThreshold);
       }
 
@@ -488,7 +506,10 @@
 
   async function startEnrollCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        audio: false,
+      });
       state.enrollStream = stream;
       const video = $("#enroll-video");
       video.srcObject = stream;
@@ -545,13 +566,8 @@
 
     const frames = [];
     for (let i = 0; i < count; i += 1) {
-      const canvas = $("#capture-canvas");
-      const w = video.videoWidth || 640;
-      const h = video.videoHeight || 480;
-      canvas.width = w;
-      canvas.height = h;
-      canvas.getContext("2d").drawImage(video, 0, 0, w, h);
-      frames.push(canvas.toDataURL("image/jpeg", 0.82));
+      // Uses the exact same unmirrored 640x480 capture helper as Take Attendance
+      frames.push(captureVideoFrame(video, 0.82));
 
       const done = i + 1;
       progressCount.textContent = `${done} / ${count}`;
@@ -657,7 +673,8 @@
 
     $("#recog-metric").addEventListener("change", () => {
       const metric = $("#recog-metric").value;
-      $("#recog-threshold").placeholder = metric === "cosine" ? "Auto (0.35)" : `Auto (${Math.round(state.activeThreshold)})`;
+      $("#recog-threshold").placeholder =
+        metric === "cosine" ? "Auto (0.55 min sim)" : `Auto (${Math.round(state.activeThreshold)} max L2)`;
     });
 
     $("#btn-run-recog-upload").addEventListener("click", async () => {
@@ -701,9 +718,14 @@
 
   async function startRecogCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        audio: false,
+      });
       state.recogStream = stream;
-      $("#recog-video").srcObject = stream;
+      const video = $("#recog-video");
+      video.srcObject = stream;
+      await video.play().catch(() => {});
       $("#recog-cam-placeholder").classList.add("hidden");
       $("#btn-recog-cam-toggle").textContent = "Stop Camera";
       $("#btn-recog-capture").disabled = false;
@@ -776,12 +798,35 @@
 
   function renderRecognitionResult(data) {
     const area = $("#recog-output-area");
-    $("#recog-count-badge").textContent = `${data.faces_detected} face${data.faces_detected === 1 ? "" : "s"}`;
+    const liveStatus = $("#recog-live-status");
+    const status = data.status || (data.faces_detected ? (data.results?.[0]?.matched ? "recognized" : "unknown") : "no_face");
+    const msg =
+      data.message ||
+      (status === "no_face"
+        ? "No face detected — move closer and face the camera directly"
+        : status === "recognized"
+        ? `Recognized: ${data.best_match || "Student"}`
+        : "Unknown face");
+
+    if (liveStatus) {
+      const kind = status === "recognized" ? "success" : status === "unknown" ? "error" : "info";
+      showFeedback(liveStatus, msg, kind);
+    }
+
+    $("#recog-count-badge").className =
+      status === "recognized" ? "badge ok" : status === "unknown" ? "badge err" : "badge warn";
+    $("#recog-count-badge").textContent =
+      status === "recognized"
+        ? "Recognized"
+        : status === "unknown"
+        ? "Unknown"
+        : "No face";
 
     if (!data.faces_detected) {
       area.innerHTML = `
         <img class="annotated-img" src="${data.annotated_image}" alt="Annotated image" />
-        <p class="empty-state">No faces detected. Try a clearer front-facing photo with better lighting.</p>`;
+        <p class="empty-state">No face detected — move closer, face the camera straight on, and ensure even lighting.</p>`;
+      renderLiveMathView(data);
       return;
     }
 
@@ -793,7 +838,11 @@
           ? escapeHtml(r.roll_no)
           : "Unknown Face";
         const badgeClass = r.matched ? "ok" : "err";
-        const badgeText = r.matched ? `${r.confidence.toFixed(1)}% match` : "Above threshold";
+        const scoreLabel =
+          r.metric === "cosine"
+            ? `cos sim: ${Number(r.cosine_similarity).toFixed(2)}`
+            : `scaled L2: ${Number(r.scaled_l2_distance ?? r.score).toFixed(1)}`;
+        const badgeText = r.matched ? `Match · ${scoreLabel}` : `Unknown · ${scoreLabel}`;
         const attNote = r.attendance
           ? r.attendance.already_marked
             ? `<span class="badge warn">Already marked (${escapeHtml(r.attendance.time)})</span>`
@@ -806,8 +855,8 @@
           <tr>
             <td><code>${escapeHtml(c.roll_no)}</code></td>
             <td>${escapeHtml(c.name)}</td>
-            <td>${c.euclidean_distance.toFixed(1)}</td>
-            <td>${c.cosine_similarity.toFixed(3)}</td>
+            <td>${Number(c.cosine_similarity).toFixed(3)}</td>
+            <td>${Number(c.scaled_l2_distance ?? c.euclidean_distance).toFixed(1)}</td>
           </tr>`
           )
           .join("");
@@ -824,7 +873,7 @@
           <div class="face-pair">
             <figure>
               <img src="${r.input_face_preview}" alt="Detected face" />
-              <figcaption>Input x</figcaption>
+              <figcaption>CLAHE 100×100</figcaption>
             </figure>
             <span class="recon-arrow" style="font-size:1.2rem;">→</span>
             <figure>
@@ -832,15 +881,15 @@
               <figcaption>PCA x̂</figcaption>
             </figure>
             <div class="metric-strip" style="margin:0;">
-              <span class="metric-chip"><strong>L2 dist:</strong> ${r.euclidean_distance.toFixed(1)}</span>
-              <span class="metric-chip"><strong>cos θ:</strong> ${r.cosine_similarity.toFixed(3)}</span>
-              <span class="metric-chip"><strong>Recon L2:</strong> ${r.reconstruction_l2_error.toFixed(1)}</span>
-              <span class="metric-chip"><strong>MSE:</strong> ${r.reconstruction_mse.toFixed(1)}</span>
+              <span class="metric-chip"><strong>Cos Sim:</strong> ${Number(r.cosine_similarity).toFixed(3)}</span>
+              <span class="metric-chip"><strong>Scaled L2:</strong> ${Number(r.scaled_l2_distance ?? 0).toFixed(1)}</span>
+              <span class="metric-chip"><strong>Raw L2:</strong> ${Number(r.euclidean_distance).toFixed(1)}</span>
+              <span class="metric-chip"><strong>MSE:</strong> ${Number(r.reconstruction_mse).toFixed(1)}</span>
             </div>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Top Roll</th><th>Name</th><th>L2 Dist</th><th>Cos Sim</th></tr></thead>
+              <thead><tr><th>Centroid</th><th>Name</th><th>Cos Sim</th><th>Scaled L2</th></tr></thead>
               <tbody>${candRows}</tbody>
             </table>
           </div>

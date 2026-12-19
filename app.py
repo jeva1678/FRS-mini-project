@@ -455,7 +455,7 @@ def api_recognize():
     if not engine.is_trained:
         return jsonify({"error": "Model is not trained yet. Train the PCA model in the Enroll Student tab first."}), 400
 
-    metric = "euclidean"
+    metric = "cosine"
     threshold = None
     auto_mark = False
     method = "upload"
@@ -466,7 +466,7 @@ def api_recognize():
         img_data = data.get("image")
         if not img_data:
             return jsonify({"error": "No image provided."}), 400
-        metric = str(data.get("metric", "euclidean"))
+        metric = str(data.get("metric", "cosine"))
         if data.get("threshold") not in (None, ""):
             threshold = float(data["threshold"])
         auto_mark = bool(data.get("auto_mark", False))
@@ -479,7 +479,7 @@ def api_recognize():
         file_storage = request.files.get("file")
         if not file_storage:
             return jsonify({"error": "No image file uploaded."}), 400
-        metric = str(request.form.get("metric", "euclidean"))
+        metric = str(request.form.get("metric", "cosine"))
         raw_thresh = request.form.get("threshold", "").strip()
         if raw_thresh:
             threshold = float(raw_thresh)

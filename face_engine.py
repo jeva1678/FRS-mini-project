@@ -42,7 +42,8 @@ DATASET_DIR = DATA_ROOT / "dataset"
 MODEL_PATH = DATA_ROOT / "eigenfaces_model.npz"
 
 IMAGE_SIZE: Tuple[int, int] = (100, 100)  # (width, height) -> 100x100 matrix
-DEFAULT_THRESHOLD: float = 2800.0
+DEFAULT_THRESHOLD: float = 650.0  # Scaled L2 threshold: ||w - w_c||_2 / sqrt(k)
+DEFAULT_COSINE_SIM_THRESHOLD: float = 0.55  # Minimum cosine similarity for a match
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
@@ -159,41 +160,57 @@ class FaceEngine:
             img = np.clip(img, 0, 255)
         return img.astype(np.uint8)
 
-    def detect_faces(self, bgr_img: np.ndarray) -> List[Tuple[int, int, int, int]]:
-        """Detect frontal faces and return bounding boxes (x, y, w, h)."""
+    @staticmethod
+    def apply_clahe(gray_img: np.ndarray) -> np.ndarray:
+        """Apply CLAHE lighting normalization (clipLimit=2.0, tileGridSize=(8, 8))."""
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        return clahe.apply(gray_img)
+
+    @classmethod
+    def normalize_face_image(cls, face_gray: np.ndarray) -> np.ndarray:
+        """Resize a grayscale face crop to 100x100 and apply CLAHE lighting normalization."""
+        if (face_gray.shape[1], face_gray.shape[0]) != IMAGE_SIZE:
+            resized = cv2.resize(face_gray, IMAGE_SIZE, interpolation=cv2.INTER_AREA)
+        else:
+            resized = face_gray
+        return cls.apply_clahe(resized)
+
+    def detect_faces(self, bgr_img: np.ndarray, largest_only: bool = True) -> List[Tuple[int, int, int, int]]:
+        """Detect frontal faces with Haar Cascade and return bounding boxes (x, y, w, h).
+
+        When ``largest_only`` is True (default), returns only the largest detected
+        face box to ignore smaller background false positives.
+        """
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
-        gray = cv2.equalizeHist(gray)
+        det_gray = self.apply_clahe(gray)
         faces = self.detector.detectMultiScale(
-            gray,
+            det_gray,
             scaleFactor=1.1,
-            minNeighbors=5,
-            minSize=(45, 45),
+            minNeighbors=4,
+            minSize=(60, 60),
         )
         if len(faces) == 0:
-            faces = self.detector.detectMultiScale(
-                gray,
-                scaleFactor=1.08,
-                minNeighbors=3,
-                minSize=(36, 36),
-            )
+            return []
         boxes = [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in faces]
-        boxes.sort(key=lambda b: (b[0], b[1]))
+        if largest_only:
+            largest = max(boxes, key=lambda f: f[2] * f[3])
+            return [largest]
+        boxes.sort(key=lambda b: b[2] * b[3], reverse=True)
         return boxes
 
-    @staticmethod
-    def preprocess_face_crop(gray_img: np.ndarray, box: Tuple[int, int, int, int]) -> np.ndarray:
-        """Crop a face ROI, resize to fixed 100x100 grayscale matrix, and equalize lighting."""
+    @classmethod
+    def preprocess_face_crop(cls, gray_img: np.ndarray, box: Tuple[int, int, int, int]) -> np.ndarray:
+        """Cleanly crop a face ROI, resize to 100x100, and apply CLAHE normalization."""
         x, y, w, h = box
         img_h, img_w = gray_img.shape[:2]
-        pad_x = int(w * 0.05)
-        pad_y = int(h * 0.05)
+        pad_x = int(w * 0.04)
+        pad_y = int(h * 0.04)
         x1 = max(0, x - pad_x)
         y1 = max(0, y - pad_y)
         x2 = min(img_w, x + w + pad_x)
         y2 = min(img_h, y + h + pad_y)
         roi = gray_img[y1:y2, x1:x2]
-        resized = cv2.resize(roi, IMAGE_SIZE, interpolation=cv2.INTER_AREA)
-        return cv2.equalizeHist(resized)
+        return cls.normalize_face_image(roi)
 
     def save_face_from_image(
         self,
@@ -201,20 +218,18 @@ class FaceEngine:
         bgr_img: np.ndarray,
         allow_full_image_fallback: bool = False,
     ) -> Dict[str, Any]:
-        """Detect the largest face in an image and save a 100x100 grayscale PNG."""
+        """Detect the largest face, apply 100x100 CLAHE pipeline, and save PNG."""
         folder = self.student_folder(roll_no)
         folder.mkdir(parents=True, exist_ok=True)
 
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
-        boxes = self.detect_faces(bgr_img)
+        boxes = self.detect_faces(bgr_img, largest_only=True)
         used_fallback = False
 
         if boxes:
-            largest = max(boxes, key=lambda b: b[2] * b[3])
-            face_img = self.preprocess_face_crop(gray, largest)
+            face_img = self.preprocess_face_crop(gray, boxes[0])
         elif allow_full_image_fallback:
-            face_img = cv2.resize(gray, IMAGE_SIZE, interpolation=cv2.INTER_AREA)
-            face_img = cv2.equalizeHist(face_img)
+            face_img = self.normalize_face_image(gray)
             used_fallback = True
         else:
             return {"saved": False, "reason": "No face detected in image."}
@@ -274,7 +289,7 @@ class FaceEngine:
                 if img is None:
                     continue
                 if (img.shape[1], img.shape[0]) != IMAGE_SIZE:
-                    img = cv2.resize(img, IMAGE_SIZE, interpolation=cv2.INTER_AREA)
+                    img = self.normalize_face_image(img)
                 vectors.append(img.astype(np.float64).flatten())
                 labels.append(roll_no)
                 files.append(f"{roll_no}/{img_path.name}")
@@ -440,7 +455,7 @@ class FaceEngine:
         self.threshold = float(data["threshold"][0])
 
     def set_threshold(self, threshold: float) -> float:
-        self.threshold = max(100.0, float(threshold))
+        self.threshold = max(0.05, float(threshold))
         if self.is_trained:
             self.save_model()
         return self.threshold
@@ -465,8 +480,9 @@ class FaceEngine:
 
     @staticmethod
     def _distance_to_confidence(distance: float, threshold: float, metric: str) -> float:
-        """Convert distance to an intuitive 0-100% confidence score."""
+        """Convert similarity/distance to an intuitive 0-100% confidence score."""
         if metric == "cosine":
+            # distance is cosine distance (1 - cos_sim)
             sim = max(0.0, min(1.0, 1.0 - distance))
             return round(sim * 100.0, 2)
         if threshold <= 0:
@@ -478,35 +494,67 @@ class FaceEngine:
     def recognize_image(
         self,
         bgr_img: np.ndarray,
-        metric: str = "euclidean",
+        metric: str = "cosine",
         threshold: Optional[float] = None,
         student_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Detect faces, project onto eigenspace, match via distance, and return math metrics."""
+        """Detect the largest face, project onto eigenspace, and match student centroids."""
         if not self.is_trained:
             raise RuntimeError("Model is not trained yet. Click Train Model first.")
 
-        metric_key = "cosine" if metric.lower() == "cosine" else "euclidean"
-        active_threshold = float(threshold) if threshold is not None else (
-            0.35 if metric_key == "cosine" else self.threshold
-        )
+        metric_key = "euclidean" if metric.lower() == "euclidean" else "cosine"
+        if metric_key == "cosine":
+            # For cosine mode, user threshold is minimum similarity (0..1); default 0.55
+            if threshold is not None:
+                min_sim = max(-1.0, min(1.0, float(threshold)))
+            else:
+                min_sim = DEFAULT_COSINE_SIM_THRESHOLD
+            active_threshold = min_sim
+        else:
+            # For euclidean mode, compare scale-normalized L2: ||w - w_c||_2 / sqrt(k)
+            active_threshold = float(threshold) if threshold is not None else self.threshold
 
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
-        boxes = self.detect_faces(bgr_img)
+        boxes = self.detect_faces(bgr_img, largest_only=True)
         annotated = bgr_img.copy()
         results: List[Dict[str, Any]] = []
 
         n_samples = len(self.sample_roll_nos)
         n_features = int(self.mean_face.shape[0])
         k_components = int(self.components.shape[0])
+        k_scale = float(np.sqrt(max(1, k_components)))
         top_eigs = self.get_top_eigenvalues(limit=8)
         mean_face_preview = self.encode_image_base64(
             self.vector_to_image(self.mean_face, normalize_for_display=False)
         )
 
+        # Build per-student mean projection (centroid) matrix
+        unique_rolls = sorted(set(self.sample_roll_nos))
+        centroids = []
+        for roll in unique_rolls:
+            idxs = [i for i, r in enumerate(self.sample_roll_nos) if r == roll]
+            centroids.append(np.mean(self.projections[idxs], axis=0))
+        centroid_matrix = np.vstack(centroids)  # (C, k)
+
+        if not boxes:
+            return {
+                "status": "no_face",
+                "message": "No face detected — move closer and face the camera directly",
+                "best_match": None,
+                "box": None,
+                "score": None,
+                "similarity": None,
+                "faces_detected": 0,
+                "metric": metric_key,
+                "threshold": round(active_threshold, 4),
+                "top_eigenvalues": top_eigs,
+                "results": [],
+                "annotated_image": self.encode_image_base64(annotated, ext=".jpg"),
+            }
+
         for box in boxes:
             x, y, w, h = box
-            face_img = self.preprocess_face_crop(gray, box)  # 100x100 uint8 grayscale matrix
+            face_img = self.preprocess_face_crop(gray, box)  # 100x100 CLAHE grayscale matrix
             x_vec = face_img.astype(np.float64).flatten()  # (10000,)
             centered = x_vec - self.mean_face
 
@@ -519,38 +567,45 @@ class FaceEngine:
             recon_mse = float(np.mean((x_vec - reconstructed_vec) ** 2))
             recon_img = self.vector_to_image(reconstructed_vec, normalize_for_display=False)
 
-            # Pairwise distances via scikit-learn
+            # Compare against L2-normalized per-student centroids using scikit-learn
             proj_2d = proj.reshape(1, -1)
-            euclid_dists = euclidean_distances(self.projections, proj_2d).ravel()
-            cos_dists = np.clip(cosine_distances(self.projections, proj_2d).ravel(), 0.0, 2.0)
+            raw_l2_dists = euclidean_distances(centroid_matrix, proj_2d).ravel()
+            scaled_l2_dists = raw_l2_dists / k_scale
+            cos_dists = np.clip(cosine_distances(centroid_matrix, proj_2d).ravel(), 0.0, 2.0)
             cos_sims = 1.0 - cos_dists
 
-            active_dists = cos_dists if metric_key == "cosine" else euclid_dists
+            ranked_entries = []
+            for idx, roll in enumerate(unique_rolls):
+                c_sim = float(cos_sims[idx])
+                c_dist = float(cos_dists[idx])
+                raw_d = float(raw_l2_dists[idx])
+                scaled_d = float(scaled_l2_dists[idx])
+                ranked_entries.append((roll, {
+                    "cosine_similarity": c_sim,
+                    "cosine_distance": c_dist,
+                    "euclidean_distance": raw_d,
+                    "scaled_l2_distance": scaled_d,
+                    "distance": c_dist if metric_key == "cosine" else scaled_d,
+                }))
 
-            # Best (minimum) distance per enrolled student
-            per_student: Dict[str, Dict[str, float]] = {}
-            for idx, roll in enumerate(self.sample_roll_nos):
-                d_active = float(active_dists[idx])
-                d_euclid = float(euclid_dists[idx])
-                sim_cos = float(cos_sims[idx])
-                if roll not in per_student or d_active < per_student[roll]["distance"]:
-                    per_student[roll] = {
-                        "distance": d_active,
-                        "euclidean_distance": d_euclid,
-                        "cosine_similarity": sim_cos,
-                        "cosine_distance": 1.0 - sim_cos,
-                    }
+            if metric_key == "cosine":
+                ranked = sorted(ranked_entries, key=lambda kv: kv[1]["cosine_similarity"], reverse=True)
+                best_roll, best_stats = ranked[0]
+                matched = best_stats["cosine_similarity"] >= active_threshold
+                primary_score = round(best_stats["cosine_similarity"], 4)
+            else:
+                ranked = sorted(ranked_entries, key=lambda kv: kv[1]["scaled_l2_distance"])
+                best_roll, best_stats = ranked[0]
+                matched = best_stats["scaled_l2_distance"] <= active_threshold
+                primary_score = round(best_stats["scaled_l2_distance"], 2)
 
-            ranked = sorted(per_student.items(), key=lambda kv: kv[1]["distance"])
-            best_roll, best_stats = ranked[0]
-            matched = best_stats["distance"] <= active_threshold
             confidence = self._distance_to_confidence(best_stats["distance"], active_threshold, metric_key)
-
             student_info = (student_lookup or {}).get(best_roll) if matched else None
+            display_name = (
+                student_info["name"] if (matched and student_info) else (best_roll if matched else "Unknown")
+            )
             label_text = (
-                f"{student_info['name']} ({confidence:.0f}%)"
-                if (matched and student_info)
-                else (f"{best_roll} ({confidence:.0f}%)" if matched else "Unknown")
+                f"{display_name} ({primary_score:.2f})" if matched else f"Unknown ({primary_score:.2f})"
             )
             box_color = (22, 163, 74) if matched else (220, 38, 38)  # BGR
 
@@ -575,19 +630,25 @@ class FaceEngine:
                 top_candidates.append({
                     "roll_no": r_roll,
                     "name": info["name"] if info else r_roll,
-                    "distance": round(stats["distance"], 2) if metric_key == "euclidean" else round(stats["distance"], 4),
+                    "distance": round(stats["distance"], 4),
                     "euclidean_distance": round(stats["euclidean_distance"], 2),
+                    "scaled_l2_distance": round(stats["scaled_l2_distance"], 2),
                     "cosine_similarity": round(stats["cosine_similarity"], 4),
                     "confidence": self._distance_to_confidence(stats["distance"], active_threshold, metric_key),
                 })
 
+            face_status = "recognized" if matched else "unknown"
             results.append({
+                "status": face_status,
                 "box": {"x": x, "y": y, "w": w, "h": h},
                 "matched": bool(matched),
                 "roll_no": best_roll if matched else None,
+                "best_match": display_name if matched else None,
                 "student": student_info if matched else None,
-                "distance": round(best_stats["distance"], 2) if metric_key == "euclidean" else round(best_stats["distance"], 4),
+                "score": primary_score,
+                "distance": round(best_stats["distance"], 4),
                 "euclidean_distance": round(best_stats["euclidean_distance"], 2),
+                "scaled_l2_distance": round(best_stats["scaled_l2_distance"], 2),
                 "cosine_similarity": round(best_stats["cosine_similarity"], 4),
                 "confidence": confidence,
                 "metric": metric_key,
@@ -610,7 +671,23 @@ class FaceEngine:
                 "top_candidates": top_candidates,
             })
 
+        primary = results[0]
+        if primary["matched"]:
+            status = "recognized"
+            name_label = primary["best_match"]
+            message = f"Recognized: {name_label} (score: {primary['score']:.2f})"
+        else:
+            status = "unknown"
+            name_label = None
+            message = f"Unknown face (score: {primary['score']:.2f})"
+
         return {
+            "status": status,
+            "message": message,
+            "best_match": name_label,
+            "box": primary["box"],
+            "score": primary["score"],
+            "similarity": primary["cosine_similarity"],
             "faces_detected": len(results),
             "metric": metric_key,
             "threshold": round(active_threshold, 4),
