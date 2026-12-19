@@ -61,13 +61,28 @@ def _ensure_client():
         _init_error = "firebase-admin package is not installed."
         return None
 
-    raw_json = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-    if not raw_json:
-        _init_error = "FIREBASE_SERVICE_ACCOUNT_JSON environment variable is missing."
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    if not raw:
+        _init_error = "FIREBASE_SERVICE_ACCOUNT_JSON is not set in Vercel Environment Variables."
         return None
 
     try:
-        cred_dict = json.loads(raw_json)
+        # Strip accidental wrapping single/double quotes around the env var
+        while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+            raw = raw[1:-1].strip()
+
+        # Support Base64-encoded service account JSON when not starting with '{'
+        if not raw.startswith("{"):
+            compact = "".join(raw.split())
+            pad = len(compact) % 4
+            if pad:
+                compact += "=" * (4 - pad)
+            raw = base64.b64decode(compact).decode("utf-8").strip()
+            while len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+                raw = raw[1:-1].strip()
+
+        # Allow raw newlines/control characters inside JSON strings
+        cred_dict = json.loads(raw, strict=False)
         if not isinstance(cred_dict, dict):
             raise ValueError("Service account JSON must be an object.")
         if isinstance(cred_dict.get("private_key"), str):

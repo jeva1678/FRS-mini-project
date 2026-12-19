@@ -191,6 +191,10 @@
       const dbBanner = $("#db-warning-banner");
       if (dbBanner) {
         dbBanner.classList.toggle("hidden", Boolean(data.db_configured));
+        const dbText = $("#db-warning-text");
+        if (dbText && data.db_error) {
+          dbText.textContent = data.db_error;
+        }
       }
 
       const isTrained = Boolean((data.trained ?? data.model_loaded) && data.model);

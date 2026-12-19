@@ -270,6 +270,7 @@ def index():
         teacher=teacher,
         db_configured=db.is_db_configured(),
         db_backend=db.get_backend_name(),
+        db_error=db.get_db_error(),
         model_trained=trained,
     )
 
@@ -306,6 +307,7 @@ def api_model_status():
         "trained": bool(trained),
         "db_configured": db.is_db_configured(),
         "db_backend": db.get_backend_name(),
+        "db_error": db.get_db_error(),
         "model": meta,
     })
 
