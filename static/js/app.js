@@ -1168,7 +1168,7 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            student_id: Number(studentId),
+            student_id: studentId,
             date: $("#manual-date-input").value || null,
             method: "manual",
           }),
@@ -1295,7 +1295,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              student_id: Number(btn.dataset.markAttStudent),
+              student_id: btn.dataset.markAttStudent,
               date: btn.dataset.markAttDate,
               method: "manual",
             }),

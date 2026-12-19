@@ -157,6 +157,16 @@ def login():
                 default_password=db.DEFAULT_TEACHER_PASSWORD,
             ), 400
 
+        if not db.is_db_configured():
+            return render_template(
+                "login.html",
+                active_mode="login",
+                error=db.get_db_error() or "Firebase Firestore is not configured. Set FIREBASE_SERVICE_ACCOUNT_JSON.",
+                login_username=username,
+                default_username=db.DEFAULT_TEACHER_USERNAME,
+                default_password=db.DEFAULT_TEACHER_PASSWORD,
+            ), 503
+
         teacher = db.verify_teacher_credentials(username, password)
         if not teacher:
             return render_template(
@@ -354,9 +364,9 @@ def api_create_student():
     return jsonify({"student": _build_student_payload(student)}), 201
 
 
-@app.route("/api/students/<int:student_id>", methods=["DELETE"])
+@app.route("/api/students/<student_id>", methods=["DELETE"])
 @login_required
-def api_delete_student(student_id: int):
+def api_delete_student(student_id: str):
     student = db.delete_student(student_id)
     if not student:
         return jsonify({"error": "Student not found."}), 404
@@ -371,9 +381,9 @@ def api_delete_student(student_id: int):
     })
 
 
-@app.route("/api/students/<int:student_id>/images", methods=["POST"])
+@app.route("/api/students/<student_id>/images", methods=["POST"])
 @login_required
-def api_upload_student_images(student_id: int):
+def api_upload_student_images(student_id: str):
     student = db.get_student_by_id(student_id)
     if not student:
         return jsonify({"error": "Student not found."}), 404
@@ -596,10 +606,10 @@ def api_list_attendance():
 @login_required
 def api_manual_attendance():
     data = request.get_json(silent=True) or {}
-    student_id = data.get("student_id")
+    student_id = str(data.get("student_id", "")).strip()
     if not student_id:
         return jsonify({"error": "student_id is required."}), 400
-    student = db.get_student_by_id(int(student_id))
+    student = db.get_student_by_id(student_id)
     if not student:
         return jsonify({"error": "Student not found."}), 404
 
@@ -614,9 +624,9 @@ def api_manual_attendance():
     return jsonify(res), (200 if res["already_marked"] else 201)
 
 
-@app.route("/api/attendance/<int:record_id>", methods=["DELETE"])
+@app.route("/api/attendance/<record_id>", methods=["DELETE"])
 @login_required
-def api_delete_attendance(record_id: int):
+def api_delete_attendance(record_id: str):
     if not db.delete_attendance(record_id):
         return jsonify({"error": "Attendance record not found."}), 404
     return jsonify({"deleted": True})

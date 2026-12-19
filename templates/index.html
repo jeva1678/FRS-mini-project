@@ -57,9 +57,9 @@
         class="db-warning-banner {{ 'hidden' if db_configured else '' }}"
         role="alert"
       >
-        <strong>Database warning:</strong> <code>DATABASE_URL</code> / <code>POSTGRES_URL</code> is missing.
-        Connect a PostgreSQL database (e.g., Neon, Supabase, or Vercel Postgres) so enrolled students,
-        face samples, attendance, and the trained PCA model persist across Vercel serverless instances.
+        <strong>Firebase warning:</strong> <code>FIREBASE_SERVICE_ACCOUNT_JSON</code> is missing or invalid.
+        Add your Firebase service account JSON in Vercel Environment Variables so teachers, students,
+        face samples, attendance, and the trained PCA model persist permanently in Cloud Firestore.
       </div>
 
       <!-- ==================== TAB 1: ENROLL STUDENT ==================== -->
@@ -186,7 +186,7 @@
                 <label class="field">
                   <span>Principal Components (<code>k</code>)</span>
                   <input type="number" id="train-k-input" min="0" max="500" value="0" />
-                  <small class="hint-text"><code>0</code> = auto (up to 25, max <code>N − 1</code>).</small>
+                  <small class="hint-text"><code>0</code> = auto (up to 15, fits Firestore 1 MB limit).</small>
                 </label>
                 <label class="field">
                   <span>Scaled L2 Threshold: <strong id="train-threshold-val">650</strong></span>

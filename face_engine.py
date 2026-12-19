@@ -408,9 +408,10 @@ class FaceEngine:
 
         # Step 5: Map eigenvectors of L into full D-dimensional image space -> Eigenfaces
         # u_j = A^T @ v_j, normalized to unit length ||u_j||_2 = 1
+        # Cap default auto k at 15 so compressed float32 PCA matrices fit comfortably under Firestore's 1 MB limit
         max_components = min(n_samples - 1, n_features)
         if n_components is None or int(n_components) <= 0:
-            target_k = min(max_components, 25)
+            target_k = min(max_components, 15)
         else:
             target_k = max(1, min(int(n_components), max_components))
 
@@ -513,23 +514,23 @@ class FaceEngine:
         }
 
     def serialize_model_bytes(self) -> bytes:
-        """Serialize the trained PCA model arrays into compressed `.npz` bytes."""
+        """Serialize PCA arrays as float32 into compressed `.npz` bytes (optimized for Firestore 1 MB limit)."""
         if not self.is_trained:
             raise RuntimeError("Cannot serialize an untrained model.")
         buf = io.BytesIO()
         np.savez_compressed(
             buf,
-            mean_face=self.mean_face,
-            components=self.components,
-            explained_variance=self.explained_variance,
-            explained_variance_ratio=self.explained_variance_ratio,
-            total_variance=np.array([self.total_variance], dtype=np.float64),
-            singular_values=self.singular_values,
-            projections=self.projections,
+            mean_face=self.mean_face.astype(np.float32),
+            components=self.components.astype(np.float32),
+            explained_variance=self.explained_variance.astype(np.float32),
+            explained_variance_ratio=self.explained_variance_ratio.astype(np.float32),
+            total_variance=np.array([self.total_variance], dtype=np.float32),
+            singular_values=self.singular_values.astype(np.float32),
+            projections=self.projections.astype(np.float32),
             sample_roll_nos=np.array(self.sample_roll_nos, dtype=str),
             sample_files=np.array(self.sample_files, dtype=str),
             classes=np.array(self.classes, dtype=str),
-            threshold=np.array([self.threshold], dtype=np.float64),
+            threshold=np.array([self.threshold], dtype=np.float32),
         )
         return buf.getvalue()
 
