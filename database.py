@@ -77,7 +77,7 @@ def init_db() -> None:
             """
         )
 
-        # Seed default teacher account if it does not exist yet
+        # Seed default teacher account if it does not exist yet (safe for fresh /tmp DBs & cold starts)
         existing_default = conn.execute(
             "SELECT id FROM teachers WHERE LOWER(username) = LOWER(?)",
             (DEFAULT_TEACHER_USERNAME,),
@@ -86,7 +86,7 @@ def init_db() -> None:
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             conn.execute(
                 """
-                INSERT INTO teachers (username, full_name, password_hash, department, created_at)
+                INSERT OR IGNORE INTO teachers (username, full_name, password_hash, department, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (

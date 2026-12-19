@@ -6,7 +6,6 @@ import csv
 import io
 import os
 import re
-import secrets
 import shutil
 import sqlite3
 from datetime import datetime
@@ -30,32 +29,14 @@ import database as db
 from face_engine import DATASET_DIR, DEFAULT_THRESHOLD, FaceEngine
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else BASE_DIR
-SECRET_FILE = DATA_ROOT / ".flask_secret"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 
-
-def _load_secret_key() -> str:
-    env_key = os.environ.get("FRS_SECRET_KEY", "").strip()
-    if env_key:
-        return env_key
-    if SECRET_FILE.exists():
-        stored = SECRET_FILE.read_text(encoding="utf-8").strip()
-        if stored:
-            return stored
-    generated = secrets.token_hex(32)
-    try:
-        SECRET_FILE.write_text(generated, encoding="utf-8")
-    except OSError:
-        pass
-    return generated
-
-
 app = Flask(__name__, template_folder="templates", static_folder="static")
-app.secret_key = _load_secret_key()
+app.secret_key = os.environ.get("SECRET_KEY", "frs-aiml-project-secret-key-2026")
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB upload limit
-app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
 
 db.init_db()
 engine = FaceEngine(dataset_dir=DATASET_DIR)
@@ -66,22 +47,32 @@ engine = FaceEngine(dataset_dir=DATASET_DIR)
 # ---------------------------------------------------------------------------
 
 
+def _is_logged_in() -> bool:
+    """Verify login state directly from the signed Flask session cookie."""
+    return bool(session.get("teacher_id") or session.get("username"))
+
+
 def _current_teacher():
-    teacher_id = session.get("teacher_id")
-    if not teacher_id:
+    """Return teacher info from the signed session cookie without invalidating on cold starts."""
+    if not _is_logged_in():
         return None
-    teacher = db.get_teacher_by_id(int(teacher_id))
-    if not teacher:
-        session.clear()
-        return None
-    return teacher
+    username = session.get("username") or session.get("teacher_username") or "teacher"
+    full_name = session.get("teacher_name") or username
+    return {
+        "id": session.get("teacher_id"),
+        "username": username,
+        "full_name": full_name,
+        "department": session.get("teacher_department", ""),
+    }
 
 
 def _set_teacher_session(teacher: dict) -> None:
     session.clear()
     session["teacher_id"] = teacher["id"]
+    session["username"] = teacher["username"]
     session["teacher_username"] = teacher["username"]
     session["teacher_name"] = teacher["full_name"]
+    session["teacher_department"] = teacher.get("department", "")
 
 
 def _is_api_request() -> bool:
@@ -89,11 +80,11 @@ def _is_api_request() -> bool:
 
 
 def login_required(view_func):
-    """Protect routes so only authenticated teachers can access them."""
+    """Protect routes using the signed session cookie (safe across serverless instances)."""
 
     @wraps(view_func)
     def wrapped(*args, **kwargs):
-        if _current_teacher() is None:
+        if not (session.get("teacher_id") or session.get("username")):
             if _is_api_request():
                 return jsonify({"error": "Authentication required. Please log in."}), 401
             return redirect(url_for("login"))
