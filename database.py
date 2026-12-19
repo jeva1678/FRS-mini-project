@@ -61,7 +61,11 @@ def _ensure_client():
         _init_error = "firebase-admin package is not installed."
         return None
 
-    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    raw = (
+        os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+        or os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSO")
+        or ""
+    ).strip()
     if not raw:
         _init_error = "FIREBASE_SERVICE_ACCOUNT_JSON is not set in Vercel Environment Variables."
         return None
