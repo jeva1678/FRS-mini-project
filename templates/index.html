@@ -231,17 +231,13 @@
               </div>
             </div>
 
-            <div class="inline-controls">
+            <div class="form-stack" style="margin-bottom:10px;">
               <label class="field">
-                <span>Matching Metric</span>
+                <span>Matching Metric (Automatic Internal Threshold)</span>
                 <select id="recog-metric">
                   <option value="cosine" selected>Cosine Similarity (Recommended)</option>
                   <option value="euclidean">Scaled L2 Distance (‖w−w̄‖/√k)</option>
                 </select>
-              </label>
-              <label class="field">
-                <span>Threshold Override</span>
-                <input type="number" id="recog-threshold" step="0.01" placeholder="Auto (0.55 min sim)" />
               </label>
             </div>
 
@@ -253,12 +249,23 @@
             <div id="recog-webcam-pane" class="capture-pane">
               <div class="camera-box">
                 <video id="recog-video" autoplay playsinline muted></video>
+                <canvas id="recog-overlay-canvas" width="640" height="480" class="camera-overlay" aria-hidden="true"></canvas>
                 <div class="camera-placeholder" id="recog-cam-placeholder">Camera is off</div>
               </div>
               <div class="btn-row">
                 <button type="button" id="btn-recog-cam-toggle" class="btn btn-secondary">Start Camera</button>
                 <button type="button" id="btn-recog-capture" class="btn btn-primary" disabled>Capture &amp; Recognize</button>
                 <button type="button" id="btn-recog-auto-toggle" class="btn btn-accent" disabled>Auto Scan: Off</button>
+              </div>
+            </div>
+
+            <div class="session-list-panel">
+              <div class="session-list-header">
+                <strong>Live Session Attendance</strong>
+                <span id="session-marked-badge" class="badge ok">0 marked</span>
+              </div>
+              <div id="live-session-list">
+                <p class="empty-state" style="padding:8px 0;">Students marked Present during this session will appear here.</p>
               </div>
             </div>
 

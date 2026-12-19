@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -37,7 +38,8 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_distances, euclidean_distances
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else BASE_DIR
+DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else (BASE_DIR / "data")
+DATA_ROOT.mkdir(parents=True, exist_ok=True)
 DATASET_DIR = DATA_ROOT / "dataset"
 MODEL_PATH = DATA_ROOT / "eigenfaces_model.npz"
 
@@ -131,9 +133,20 @@ class FaceEngine:
 
     @staticmethod
     def decode_base64_image(data_url: str) -> np.ndarray:
-        """Decode a data URL or raw base64 string into a BGR OpenCV image."""
-        payload = data_url.split(",", 1)[1] if "," in data_url else data_url
-        raw = base64.b64decode(payload)
+        """Strip data URL prefix, decode base64 safely, and return a valid BGR image."""
+        if not data_url or not isinstance(data_url, str):
+            raise ValueError("Empty image payload.")
+        cleaned = re.sub(r"^data:image/[^;]+;base64,", "", data_url.strip(), flags=re.IGNORECASE)
+        if "," in cleaned:
+            cleaned = cleaned.split(",", 1)[1]
+        cleaned = "".join(cleaned.split())
+        # Restore missing base64 padding if needed
+        pad = len(cleaned) % 4
+        if pad:
+            cleaned += "=" * (4 - pad)
+        raw = base64.b64decode(cleaned)
+        if not raw:
+            raise ValueError("Decoded base64 image is empty.")
         return FaceEngine.decode_image_bytes(raw)
 
     @staticmethod
@@ -175,27 +188,29 @@ class FaceEngine:
             resized = face_gray
         return cls.apply_clahe(resized)
 
-    def detect_faces(self, bgr_img: np.ndarray, largest_only: bool = True) -> List[Tuple[int, int, int, int]]:
+    def detect_faces(self, bgr_img: np.ndarray, largest_only: bool = False) -> List[Tuple[int, int, int, int]]:
         """Detect frontal faces with Haar Cascade and return bounding boxes (x, y, w, h).
 
-        When ``largest_only`` is True (default), returns only the largest detected
-        face box to ignore smaller background false positives.
+        Uses sensitive parameters (scaleFactor=1.1, minNeighbors=3, minSize=(40, 40))
+        so students seated further from the camera are still detected reliably.
         """
+        if bgr_img is None or bgr_img.size == 0:
+            return []
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
         det_gray = self.apply_clahe(gray)
         faces = self.detector.detectMultiScale(
             det_gray,
             scaleFactor=1.1,
-            minNeighbors=4,
-            minSize=(60, 60),
+            minNeighbors=3,
+            minSize=(40, 40),
         )
         if len(faces) == 0:
             return []
         boxes = [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in faces]
         if largest_only:
-            largest = max(boxes, key=lambda f: f[2] * f[3])
-            return [largest]
-        boxes.sort(key=lambda b: b[2] * b[3], reverse=True)
+            return [max(boxes, key=lambda f: f[2] * f[3])]
+        # Sort left-to-right for stable multi-face ordering
+        boxes.sort(key=lambda b: (b[0], b[1]))
         return boxes
 
     @classmethod
@@ -495,29 +510,24 @@ class FaceEngine:
         self,
         bgr_img: np.ndarray,
         metric: str = "cosine",
-        threshold: Optional[float] = None,
         student_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Detect the largest face, project onto eigenspace, and match student centroids."""
+        """Detect and recognize ALL faces in a frame using automatic internal thresholds."""
         if not self.is_trained:
             raise RuntimeError("Model is not trained yet. Click Train Model first.")
 
         metric_key = "euclidean" if metric.lower() == "euclidean" else "cosine"
         if metric_key == "cosine":
-            # For cosine mode, user threshold is minimum similarity (0..1); default 0.55
-            if threshold is not None:
-                min_sim = max(-1.0, min(1.0, float(threshold)))
-            else:
-                min_sim = DEFAULT_COSINE_SIM_THRESHOLD
-            active_threshold = min_sim
+            active_threshold = DEFAULT_COSINE_SIM_THRESHOLD  # min similarity
         else:
-            # For euclidean mode, compare scale-normalized L2: ||w - w_c||_2 / sqrt(k)
-            active_threshold = float(threshold) if threshold is not None else self.threshold
+            active_threshold = float(self.threshold)  # max scaled L2 distance
 
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
-        boxes = self.detect_faces(bgr_img, largest_only=True)
+        # Multi-face detection: keep EVERY detected face in the frame
+        boxes = self.detect_faces(bgr_img, largest_only=False)
         annotated = bgr_img.copy()
         results: List[Dict[str, Any]] = []
+        detections: List[Dict[str, Any]] = []
 
         n_samples = len(self.sample_roll_nos)
         n_features = int(self.mean_face.shape[0])
@@ -548,6 +558,7 @@ class FaceEngine:
                 "metric": metric_key,
                 "threshold": round(active_threshold, 4),
                 "top_eigenvalues": top_eigs,
+                "detections": [],
                 "results": [],
                 "annotated_image": self.encode_image_base64(annotated, ext=".jpg"),
             }
@@ -567,7 +578,7 @@ class FaceEngine:
             recon_mse = float(np.mean((x_vec - reconstructed_vec) ** 2))
             recon_img = self.vector_to_image(reconstructed_vec, normalize_for_display=False)
 
-            # Compare against L2-normalized per-student centroids using scikit-learn
+            # Compare against per-student centroids using scikit-learn
             proj_2d = proj.reshape(1, -1)
             raw_l2_dists = euclidean_distances(centroid_matrix, proj_2d).ravel()
             scaled_l2_dists = raw_l2_dists / k_scale
@@ -604,6 +615,7 @@ class FaceEngine:
             display_name = (
                 student_info["name"] if (matched and student_info) else (best_roll if matched else "Unknown")
             )
+            face_status = "recognized" if matched else "unknown"
             label_text = (
                 f"{display_name} ({primary_score:.2f})" if matched else f"Unknown ({primary_score:.2f})"
             )
@@ -637,7 +649,17 @@ class FaceEngine:
                     "confidence": self._distance_to_confidence(stats["distance"], active_threshold, metric_key),
                 })
 
-            face_status = "recognized" if matched else "unknown"
+            detections.append({
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
+                "name": display_name if matched else "Unknown",
+                "roll_number": best_roll if matched else None,
+                "status": face_status,
+                "distance": round(best_stats["distance"], 4),
+            })
+
             results.append({
                 "status": face_status,
                 "box": {"x": x, "y": y, "w": w, "h": h},
@@ -671,20 +693,27 @@ class FaceEngine:
                 "top_candidates": top_candidates,
             })
 
+        recognized_names = [r["best_match"] for r in results if r["matched"] and r["best_match"]]
         primary = results[0]
-        if primary["matched"]:
+        if recognized_names:
             status = "recognized"
-            name_label = primary["best_match"]
-            message = f"Recognized: {name_label} (score: {primary['score']:.2f})"
+            unique_names = list(dict.fromkeys(recognized_names))
+            if len(results) == 1:
+                message = f"Recognized: {unique_names[0]} (score: {primary['score']:.2f})"
+            else:
+                message = f"Recognized {len(recognized_names)} of {len(results)} face(s): {', '.join(unique_names)}"
         else:
             status = "unknown"
-            name_label = None
-            message = f"Unknown face (score: {primary['score']:.2f})"
+            message = (
+                f"Unknown face (score: {primary['score']:.2f})"
+                if len(results) == 1
+                else f"Detected {len(results)} unknown face(s)"
+            )
 
         return {
             "status": status,
             "message": message,
-            "best_match": name_label,
+            "best_match": recognized_names[0] if recognized_names else None,
             "box": primary["box"],
             "score": primary["score"],
             "similarity": primary["cosine_similarity"],
@@ -692,6 +721,7 @@ class FaceEngine:
             "metric": metric_key,
             "threshold": round(active_threshold, 4),
             "top_eigenvalues": top_eigs,
+            "detections": detections,
             "results": results,
             "annotated_image": self.encode_image_base64(annotated, ext=".jpg"),
         }

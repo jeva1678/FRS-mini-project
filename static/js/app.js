@@ -13,6 +13,7 @@
     autoScanBusy: false,
     mathSummary: null,
     reconTimer: null,
+    sessionMarked: [],
   };
 
   const PALETTE = [
@@ -671,12 +672,6 @@
       $("#recog-file-name").textContent = file ? `Selected: ${file.name}` : "No file selected.";
     });
 
-    $("#recog-metric").addEventListener("change", () => {
-      const metric = $("#recog-metric").value;
-      $("#recog-threshold").placeholder =
-        metric === "cosine" ? "Auto (0.55 min sim)" : `Auto (${Math.round(state.activeThreshold)} max L2)`;
-    });
-
     $("#btn-run-recog-upload").addEventListener("click", async () => {
       const file = $("#recog-file-input").files?.[0];
       if (!file) {
@@ -686,14 +681,13 @@
       const form = new FormData();
       form.append("file", file);
       form.append("metric", $("#recog-metric").value);
-      const thresh = $("#recog-threshold").value.trim();
-      if (thresh) form.append("threshold", thresh);
       form.append("auto_mark", $("#recog-automark").checked ? "true" : "false");
 
       try {
         $("#recog-count-badge").textContent = "Processing...";
         const data = await apiJson("/api/recognize", { method: "POST", body: form });
         renderRecognitionResult(data);
+        recordSessionAttendance(data.attendance_events || []);
         if ((data.attendance_events || []).length) {
           await loadDashboardStats();
           await loadTodaySnapshot();
@@ -735,6 +729,100 @@
     }
   }
 
+  function clearRecogOverlay() {
+    const canvas = $("#recog-overlay-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawDetectionBoxes(detections) {
+    const canvas = $("#recog-overlay-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!Array.isArray(detections) || !detections.length) return;
+
+    detections.forEach((det) => {
+      const isRecognized = det.status === "recognized";
+      const color = isRecognized ? "#16a34a" : "#dc2626";
+      // Mirror X coordinate so box aligns with CSS scaleX(-1) selfie video preview
+      const drawX = W - (Number(det.x) + Number(det.w));
+      const drawY = Number(det.y);
+      const boxW = Number(det.w);
+      const boxH = Number(det.h);
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(drawX, drawY, boxW, boxH);
+
+      const label = isRecognized
+        ? `${det.name}${det.roll_number ? ` (${det.roll_number})` : ""}`
+        : "Unknown";
+
+      ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+      const textW = ctx.measureText(label).width;
+      const tagH = 22;
+      const tagY = Math.max(0, drawY - tagH);
+
+      ctx.fillStyle = color;
+      ctx.fillRect(drawX, tagY, textW + 12, tagH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, drawX + 6, tagY + 15);
+    });
+  }
+
+  function recordSessionAttendance(events) {
+    if (!Array.isArray(events) || !events.length) return;
+    let changed = false;
+    events.forEach((ev) => {
+      const exists = state.sessionMarked.some((item) => item.roll_no === ev.roll_no);
+      if (!exists) {
+        state.sessionMarked.unshift({
+          roll_no: ev.roll_no,
+          name: ev.name,
+          time: ev.time || new Date().toLocaleTimeString(),
+          already_marked: Boolean(ev.already_marked),
+        });
+        changed = true;
+      }
+    });
+    if (changed) renderSessionAttendanceList();
+  }
+
+  function renderSessionAttendanceList() {
+    const container = $("#live-session-list");
+    const badge = $("#session-marked-badge");
+    if (!container || !badge) return;
+    badge.textContent = `${state.sessionMarked.length} marked`;
+    if (!state.sessionMarked.length) {
+      container.innerHTML = `<p class="empty-state" style="padding:8px 0;">Students marked Present during this session will appear here.</p>`;
+      return;
+    }
+    container.innerHTML = `
+      <ul class="session-marked-items">
+        ${state.sessionMarked
+          .map(
+            (s) => `
+          <li class="session-marked-item">
+            <div>
+              <strong>${escapeHtml(s.name)}</strong>
+              <code style="margin-left:6px;">${escapeHtml(s.roll_no)}</code>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="hint-text">${escapeHtml(s.time)}</span>
+              <span class="badge ${s.already_marked ? "warn" : "ok"}">${s.already_marked ? "Already Present" : "Present"}</span>
+            </div>
+          </li>`
+          )
+          .join("")}
+      </ul>`;
+  }
+
   function stopRecogCamera() {
     if (state.autoScanTimer) {
       clearInterval(state.autoScanTimer);
@@ -743,6 +831,7 @@
     }
     stopStream(state.recogStream);
     state.recogStream = null;
+    clearRecogOverlay();
     const video = $("#recog-video");
     if (video) video.srcObject = null;
     $("#recog-cam-placeholder").classList.remove("hidden");
@@ -771,19 +860,19 @@
     state.autoScanBusy = true;
     try {
       const imgData = captureVideoFrame($("#recog-video"));
-      const thresh = $("#recog-threshold").value.trim();
       const data = await apiJson("/api/recognize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           image: imgData,
           metric: $("#recog-metric").value,
-          threshold: thresh ? Number(thresh) : null,
           auto_mark: $("#recog-automark").checked,
           method: "webcam",
         }),
       });
       renderRecognitionResult(data);
+      drawDetectionBoxes(data.detections || []);
+      recordSessionAttendance(data.attendance_events || []);
       if ((data.attendance_events || []).length) {
         await loadDashboardStats();
         await loadTodaySnapshot();
@@ -799,33 +888,37 @@
   function renderRecognitionResult(data) {
     const area = $("#recog-output-area");
     const liveStatus = $("#recog-live-status");
-    const status = data.status || (data.faces_detected ? (data.results?.[0]?.matched ? "recognized" : "unknown") : "no_face");
+    const detections = Array.isArray(data.detections) ? data.detections : [];
+    const faceCount = detections.length || data.faces_detected || 0;
+    const status = faceCount === 0
+      ? "no_face"
+      : data.status || (data.results?.[0]?.matched ? "recognized" : "unknown");
     const msg =
-      data.message ||
-      (status === "no_face"
-        ? "No face detected — move closer and face the camera directly"
-        : status === "recognized"
-        ? `Recognized: ${data.best_match || "Student"}`
-        : "Unknown face");
+      faceCount === 0
+        ? "No faces detected — check lighting or move closer"
+        : data.message ||
+          (status === "recognized"
+            ? `Recognized: ${data.best_match || "Student"}`
+            : "Unknown face");
 
     if (liveStatus) {
       const kind = status === "recognized" ? "success" : status === "unknown" ? "error" : "info";
       showFeedback(liveStatus, msg, kind);
     }
 
+    const recCount = (detections.length ? detections : data.results || []).filter((d) => d.status === "recognized").length;
     $("#recog-count-badge").className =
       status === "recognized" ? "badge ok" : status === "unknown" ? "badge err" : "badge warn";
     $("#recog-count-badge").textContent =
-      status === "recognized"
-        ? "Recognized"
-        : status === "unknown"
-        ? "Unknown"
-        : "No face";
+      faceCount === 0
+        ? "No faces"
+        : `${recCount} / ${faceCount} recognized`;
 
-    if (!data.faces_detected) {
+    if (faceCount === 0) {
+      clearRecogOverlay();
       area.innerHTML = `
         <img class="annotated-img" src="${data.annotated_image}" alt="Annotated image" />
-        <p class="empty-state">No face detected — move closer, face the camera straight on, and ensure even lighting.</p>`;
+        <p class="empty-state">No faces detected — check lighting or move closer.</p>`;
       renderLiveMathView(data);
       return;
     }

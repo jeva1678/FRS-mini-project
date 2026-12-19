@@ -9,8 +9,12 @@ env/
 # Local runtime artifacts
 frs.db
 frs.db-journal
+database.db
+database.db-journal
 eigenfaces_model.npz
 .flask_secret
+data/*
+!data/.gitkeep
 
 # Enrolled student face photos (uncomment if you want to keep dataset private)
 # dataset/*/

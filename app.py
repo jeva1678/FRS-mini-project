@@ -36,7 +36,7 @@ app.secret_key = os.environ.get("SECRET_KEY", "frs-aiml-project-secret-key-2026"
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB upload limit
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL") or os.environ.get("RENDER"))
 
 db.init_db()
 engine = FaceEngine(dataset_dir=DATASET_DIR)
@@ -456,7 +456,6 @@ def api_recognize():
         return jsonify({"error": "Model is not trained yet. Train the PCA model in the Enroll Student tab first."}), 400
 
     metric = "cosine"
-    threshold = None
     auto_mark = False
     method = "upload"
     bgr = None
@@ -467,8 +466,6 @@ def api_recognize():
         if not img_data:
             return jsonify({"error": "No image provided."}), 400
         metric = str(data.get("metric", "cosine"))
-        if data.get("threshold") not in (None, ""):
-            threshold = float(data["threshold"])
         auto_mark = bool(data.get("auto_mark", False))
         method = str(data.get("method", "webcam"))
         try:
@@ -480,9 +477,6 @@ def api_recognize():
         if not file_storage:
             return jsonify({"error": "No image file uploaded."}), 400
         metric = str(request.form.get("metric", "cosine"))
-        raw_thresh = request.form.get("threshold", "").strip()
-        if raw_thresh:
-            threshold = float(raw_thresh)
         auto_mark = request.form.get("auto_mark", "false").lower() in ("1", "true", "yes")
         method = "upload"
         try:
@@ -494,16 +488,20 @@ def api_recognize():
     output = engine.recognize_image(
         bgr,
         metric=metric,
-        threshold=threshold,
         student_lookup=lookup,
     )
 
     marked_events = []
+    seen_students_in_frame = set()
     if auto_mark:
         for res in output["results"]:
             if res["matched"] and res["student"]:
+                sid = res["student"]["id"]
+                if sid in seen_students_in_frame:
+                    continue
+                seen_students_in_frame.add(sid)
                 att = db.mark_attendance(
-                    student_id=res["student"]["id"],
+                    student_id=sid,
                     confidence=res["confidence"],
                     distance=res["distance"],
                     method=method,

@@ -11,8 +11,9 @@ from typing import Any, Dict, List, Optional
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else BASE_DIR
-DB_PATH = DATA_ROOT / "frs.db"
+DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else (BASE_DIR / "data")
+DATA_ROOT.mkdir(parents=True, exist_ok=True)
+DB_PATH = DATA_ROOT / "database.db"
 
 DEFAULT_TEACHER_USERNAME = "teacher"
 DEFAULT_TEACHER_PASSWORD = "admin123"
@@ -22,7 +23,7 @@ DEFAULT_TEACHER_NAME = "Default Teacher"
 def get_connection() -> sqlite3.Connection:
     """Open a SQLite connection configured with row dicts and foreign keys."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
