@@ -30,7 +30,8 @@ import database as db
 from face_engine import DATASET_DIR, DEFAULT_THRESHOLD, FaceEngine
 
 BASE_DIR = Path(__file__).resolve().parent
-SECRET_FILE = BASE_DIR / ".flask_secret"
+DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else BASE_DIR
+SECRET_FILE = DATA_ROOT / ".flask_secret"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 
 

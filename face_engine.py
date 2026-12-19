@@ -27,6 +27,7 @@ Mathematical pipeline (Turk & Pentland Eigenfaces)
 from __future__ import annotations
 
 import base64
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -36,8 +37,9 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_distances, euclidean_distances
 
 BASE_DIR = Path(__file__).resolve().parent
-DATASET_DIR = BASE_DIR / "dataset"
-MODEL_PATH = BASE_DIR / "eigenfaces_model.npz"
+DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else BASE_DIR
+DATASET_DIR = DATA_ROOT / "dataset"
+MODEL_PATH = DATA_ROOT / "eigenfaces_model.npz"
 
 IMAGE_SIZE: Tuple[int, int] = (100, 100)  # (width, height) -> 100x100 matrix
 DEFAULT_THRESHOLD: float = 2800.0
@@ -404,6 +406,7 @@ class FaceEngine:
     def save_model(self) -> None:
         if not self.is_trained:
             raise RuntimeError("Cannot save an untrained model.")
+        self.model_path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(
             str(self.model_path),
             mean_face=self.mean_face,

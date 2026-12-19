@@ -1,4 +1,4 @@
 Flask>=3.0,<4.0
 numpy>=1.26,<3.0
-opencv-python>=4.9,<5.0
+opencv-python-headless>=4.9,<5.0
 scikit-learn>=1.4,<2.0
