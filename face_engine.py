@@ -36,7 +36,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from sklearn.metrics.pairwise import cosine_distances, euclidean_distances
 
 import database as db
 
@@ -723,9 +722,8 @@ class FaceEngine:
             recon_mse = float(np.mean((x_vec - reconstructed_vec) ** 2))
             recon_img = self.vector_to_image(reconstructed_vec, normalize_for_display=False)
 
-            # Raw/scaled L2 distance references for Math View
-            proj_2d = proj.reshape(1, -1)
-            raw_l2_dists = euclidean_distances(raw_centroid_matrix, proj_2d).ravel()
+            # Raw/scaled L2 distance references for Math View (pure NumPy)
+            raw_l2_dists = np.linalg.norm(raw_centroid_matrix - proj[np.newaxis, :], axis=1)
             scaled_l2_dists = raw_l2_dists / k_scale
 
             # Cosine similarity against each student's mean vector AND top-3 nearest samples

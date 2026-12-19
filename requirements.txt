@@ -3,4 +3,3 @@ gunicorn>=22.0,<24.0
 firebase-admin>=6.5,<7.0
 numpy>=1.26,<3.0
 opencv-python-headless>=4.9,<5.0
-scikit-learn>=1.4,<2.0
