@@ -38,8 +38,21 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL") or os.environ.get("RENDER"))
 
-db.init_db()
+try:
+    db.init_db()
+except Exception as _db_init_err:
+    print(f"[FRS] Database init warning: {_db_init_err}")
+
 engine = FaceEngine(dataset_dir=DATASET_DIR)
+
+
+def load_model_from_db() -> bool:
+    """Reload the latest trained PCA model from PostgreSQL/SQLite when needed."""
+    try:
+        return engine.load_model_from_db()
+    except Exception as exc:
+        print(f"[FRS] load_model_from_db warning: {exc}")
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +112,7 @@ def login_required(view_func):
 
 
 def _sync_student_count(student_id: int, roll_no: str) -> int:
-    count = engine.count_student_images(roll_no)
+    count = db.count_face_samples(roll_no)
     db.update_student_image_count(student_id, count)
     return count
 
@@ -109,12 +122,14 @@ def _student_lookup_by_roll() -> dict:
 
 
 def _build_student_payload(student: dict) -> dict:
-    images = engine.list_student_images(student["roll_no"])
     safe_roll = engine.sanitize_roll_no(student["roll_no"])
+    names = db.list_face_sample_names(student["roll_no"])
+    if not names:
+        names = [p.name for p in engine.list_student_images(student["roll_no"])]
     payload = dict(student)
-    payload["image_count"] = len(images)
-    payload["thumbnail_url"] = f"/dataset/{safe_roll}/{images[0].name}" if images else None
-    payload["images"] = [f"/dataset/{safe_roll}/{p.name}" for p in images]
+    payload["image_count"] = len(names)
+    payload["thumbnail_url"] = f"/dataset/{safe_roll}/{names[0]}" if names else None
+    payload["images"] = [f"/dataset/{safe_roll}/{n}" for n in names]
     return payload
 
 
@@ -203,12 +218,14 @@ def register():
 
         try:
             teacher = db.create_teacher(username, full_name, password, department)
-        except sqlite3.IntegrityError:
-            return render_template(
-                "login.html",
-                error=f"Username '{username}' is already taken. Please choose another.",
-                **form_ctx,
-            ), 409
+        except Exception as exc:
+            if db._is_integrity_error(exc):
+                return render_template(
+                    "login.html",
+                    error=f"Username '{username}' is already taken. Please choose another.",
+                    **form_ctx,
+                ), 409
+            return render_template("login.html", error=f"Registration error: {exc}", **form_ctx), 500
 
         _set_teacher_session(teacher)
         return redirect(url_for("index"))
@@ -237,17 +254,27 @@ def logout():
 @login_required
 def index():
     teacher = _current_teacher()
-    return render_template("index.html", teacher=teacher)
+    trained = load_model_from_db()
+    return render_template(
+        "index.html",
+        teacher=teacher,
+        db_configured=db.is_db_configured(),
+        db_backend=db.get_backend_name(),
+        model_trained=trained,
+    )
 
 
 @app.route("/dataset/<roll_no>/<filename>")
 @login_required
 def serve_dataset_image(roll_no: str, filename: str):
-    """Serve cropped face images from dataset/ with path-traversal protection."""
+    """Serve cropped face images from PostgreSQL/SQLite `face_samples` (with disk fallback)."""
     try:
         safe_roll = engine.sanitize_roll_no(roll_no)
     except ValueError:
         return jsonify({"error": "Invalid roll number."}), 400
+    raw = db.get_face_sample_bytes(safe_roll, filename)
+    if raw:
+        return Response(raw, mimetype="image/png", headers={"Cache-Control": "private, max-age=300"})
     folder = (DATASET_DIR / safe_roll).resolve()
     target = (folder / filename).resolve()
     if not str(target).startswith(str(folder)) or not target.is_file():
@@ -260,15 +287,30 @@ def serve_dataset_image(roll_no: str, filename: str):
 # ---------------------------------------------------------------------------
 
 
+@app.route("/api/model-status", methods=["GET"])
+@login_required
+def api_model_status():
+    trained = load_model_from_db()
+    meta = db.get_model_state()
+    return jsonify({
+        "trained": bool(trained),
+        "db_configured": db.is_db_configured(),
+        "db_backend": db.get_backend_name(),
+        "model": meta,
+    })
+
+
 @app.route("/api/dashboard", methods=["GET"])
 @login_required
 def api_dashboard():
+    trained = load_model_from_db()
     stats = db.get_dashboard_stats()
-    stats["model_loaded"] = engine.is_trained
+    stats["trained"] = bool(trained)
+    stats["model_loaded"] = bool(trained)
     stats["active_threshold"] = round(engine.threshold, 2)
     stats["recent_attendance"] = db.list_attendance(limit=10)
     stats["teacher"] = _current_teacher()
-    stats["top_eigenvalues"] = engine.get_top_eigenvalues(limit=8) if engine.is_trained else []
+    stats["top_eigenvalues"] = engine.get_top_eigenvalues(limit=8) if trained else []
     return jsonify(stats)
 
 
@@ -304,10 +346,11 @@ def api_create_student():
 
     try:
         student = db.add_student(safe_roll, name, section_class, department, year)
-    except sqlite3.IntegrityError:
-        return jsonify({"error": f"Student with roll number '{safe_roll}' already exists."}), 409
+    except Exception as exc:
+        if db._is_integrity_error(exc):
+            return jsonify({"error": f"Student with roll number '{safe_roll}' already exists."}), 409
+        return jsonify({"error": f"Database error: {exc}"}), 500
 
-    engine.student_folder(safe_roll).mkdir(parents=True, exist_ok=True)
     return jsonify({"student": _build_student_payload(student)}), 201
 
 
@@ -347,9 +390,16 @@ def api_upload_student_images(student_id: int):
         for idx, img_data in enumerate(images_b64, start=1):
             try:
                 bgr = engine.decode_base64_image(str(img_data))
-                res = engine.save_face_from_image(student["roll_no"], bgr, allow_full_image_fallback=allow_fallback)
+                res = engine.extract_face_sample_bytes(bgr, allow_full_image_fallback=allow_fallback)
                 if res["saved"]:
-                    saved.append(res)
+                    rec = db.save_face_sample(student_id, student["roll_no"], res["image_bytes"])
+                    saved.append({
+                        "saved": True,
+                        "filename": rec["filename"],
+                        "used_fallback": res["used_fallback"],
+                        "matrix_shape": res["matrix_shape"],
+                        "preview": res["preview"],
+                    })
                 else:
                     errors.append(f"Frame {idx}: {res['reason']}")
             except Exception as exc:
@@ -364,9 +414,17 @@ def api_upload_student_images(student_id: int):
             try:
                 raw = file_storage.read()
                 bgr = engine.decode_image_bytes(raw)
-                res = engine.save_face_from_image(student["roll_no"], bgr, allow_full_image_fallback=allow_fallback)
+                res = engine.extract_face_sample_bytes(bgr, allow_full_image_fallback=allow_fallback)
                 if res["saved"]:
-                    saved.append({"source": fname, **res})
+                    rec = db.save_face_sample(student_id, student["roll_no"], res["image_bytes"])
+                    saved.append({
+                        "source": fname,
+                        "saved": True,
+                        "filename": rec["filename"],
+                        "used_fallback": res["used_fallback"],
+                        "matrix_shape": res["matrix_shape"],
+                        "preview": res["preview"],
+                    })
                 else:
                     errors.append(f"{fname}: {res['reason']}")
             except Exception as exc:
@@ -407,18 +465,13 @@ def api_train_model():
     try:
         summary = engine.train(n_components=k_val, threshold=thresh_val)
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+        return jsonify({"error": str(exc), "trained": False}), 400
     except Exception as exc:
-        return jsonify({"error": f"Training failed: {exc}"}), 500
+        return jsonify({"error": f"Training failed: {exc}", "trained": False}), 500
 
-    state = db.save_model_state(
-        num_samples=summary["num_samples"],
-        num_students=summary["num_students"],
-        n_components=summary["n_components"],
-        variance_retained=summary["variance_retained"],
-        threshold=summary["threshold"],
-    )
-    summary["trained_at"] = state["trained_at"]
+    summary["trained"] = True
+    summary["db_configured"] = db.is_db_configured()
+    summary["db_backend"] = db.get_backend_name()
     return jsonify(summary)
 
 
@@ -431,6 +484,7 @@ def api_update_threshold():
     except (TypeError, ValueError):
         return jsonify({"error": "threshold must be a valid number."}), 400
 
+    load_model_from_db()
     updated = engine.set_threshold(val)
     state = db.get_model_state()
     if state:
@@ -452,7 +506,7 @@ def api_update_threshold():
 @app.route("/api/recognize", methods=["POST"])
 @login_required
 def api_recognize():
-    if not engine.is_trained:
+    if not load_model_from_db():
         return jsonify({"error": "Model is not trained yet. Train the PCA model in the Enroll Student tab first."}), 400
 
     metric = "cosine"
@@ -619,7 +673,7 @@ def api_export_attendance():
 @app.route("/api/math/summary", methods=["GET"])
 @login_required
 def api_math_summary():
-    if not engine.is_trained:
+    if not load_model_from_db():
         return jsonify({"error": "Model is not trained yet. Train the PCA model first."}), 400
     lookup = _student_lookup_by_roll()
     summary = engine.get_math_summary(max_eigenfaces=12)
@@ -636,7 +690,7 @@ def api_math_summary():
 @app.route("/api/math/reconstruct", methods=["POST"])
 @login_required
 def api_math_reconstruct():
-    if not engine.is_trained:
+    if not load_model_from_db():
         return jsonify({"error": "Model is not trained yet."}), 400
     data = request.get_json(silent=True) or {}
     sample_file = str(data.get("sample_file", "")).strip()

@@ -8,6 +8,7 @@
     activeThreshold: 2800,
     modelTrained: false,
     enrollStream: null,
+    enrollCamStartedAt: 0,
     recogStream: null,
     autoScanTimer: null,
     autoScanBusy: false,
@@ -158,6 +159,26 @@
   // Dashboard Stats & Model Status
   // -------------------------------------------------------------------------
 
+  function setModelBadge(trained, modelMeta) {
+    state.modelTrained = Boolean(trained);
+    const pill = $("#model-status-pill");
+    const pillText = $("#model-status-text");
+    const trainBadge = $("#train-header-badge");
+    if (state.modelTrained) {
+      pill.className = "status-pill trained";
+      pillText.textContent = "Model Trained";
+      trainBadge.className = "badge ok";
+      trainBadge.textContent = modelMeta && modelMeta.n_components
+        ? `Model Trained · k=${modelMeta.n_components}`
+        : "Model Trained";
+    } else {
+      pill.className = "status-pill untrained";
+      pillText.textContent = "Model not trained";
+      trainBadge.className = "badge warn";
+      trainBadge.textContent = "Not trained";
+    }
+  }
+
   async function loadDashboardStats() {
     try {
       const data = await apiJson("/api/dashboard");
@@ -167,26 +188,20 @@
       $("#stat-date").textContent = data.today_date;
       $("#today-snapshot-badge").textContent = `${data.today_present} present`;
 
-      state.modelTrained = Boolean(data.model_loaded && data.model);
+      const dbBanner = $("#db-warning-banner");
+      if (dbBanner) {
+        dbBanner.classList.toggle("hidden", Boolean(data.db_configured));
+      }
+
+      const isTrained = Boolean((data.trained ?? data.model_loaded) && data.model);
       state.activeThreshold = data.active_threshold || 650;
+      setModelBadge(isTrained, data.model);
 
-      const pill = $("#model-status-pill");
-      const pillText = $("#model-status-text");
-      const trainBadge = $("#train-header-badge");
-
-      if (state.modelTrained) {
-        pill.className = "status-pill trained";
-        pillText.textContent = `PCA ready (k=${data.model.n_components})`;
-        trainBadge.className = "badge ok";
-        trainBadge.textContent = `Trained · k=${data.model.n_components}`;
-        $("#stat-variance").textContent = `${data.model.variance_retained.toFixed(1)}%`;
+      if (isTrained) {
+        $("#stat-variance").textContent = `${Number(data.model.variance_retained).toFixed(1)}%`;
         $("#stat-components").textContent = `${data.model.n_components} eigenfaces · ${data.model.num_samples} samples`;
         renderTrainSummaryFromState(data.model);
       } else {
-        pill.className = "status-pill untrained";
-        pillText.textContent = "Model untrained";
-        trainBadge.className = "badge warn";
-        trainBadge.textContent = "Not trained";
         $("#stat-variance").textContent = "—";
         $("#stat-components").textContent = "Train PCA model";
       }
@@ -488,13 +503,16 @@
             threshold: Number($("#train-threshold-range").value),
           }),
         });
+        if (res.trained) {
+          setModelBadge(true, res);
+        }
         renderTrainSummaryFull(res);
         showFeedback(
           status,
-          `Model trained with k=${res.n_components} eigenfaces (${res.variance_retained.toFixed(2)}% variance) in ${res.training_time_ms.toFixed(1)} ms.`,
+          `Model Trained with k=${res.n_components} eigenfaces (${res.variance_retained.toFixed(2)}% variance) in ${res.training_time_ms.toFixed(1)} ms.`,
           "success"
         );
-        toast("PCA Eigenfaces model trained!", "success");
+        toast("Model Trained and saved to database!", "success");
         state.mathSummary = null;
         await loadDashboardStats();
       } catch (err) {
@@ -505,13 +523,26 @@
     });
   }
 
+  function captureEnrollFrameHD(videoEl) {
+    // Capture at native HD webcam resolution and 0.95 JPEG quality for sharp enrollment crops
+    const canvas = $("#capture-canvas");
+    const w = videoEl.videoWidth || 1280;
+    const h = videoEl.videoHeight || 720;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(videoEl, 0, 0, w, h);
+    return canvas.toDataURL("image/jpeg", 0.95);
+  }
+
   async function startEnrollCamera() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
         audio: false,
       });
       state.enrollStream = stream;
+      state.enrollCamStartedAt = Date.now();
       const video = $("#enroll-video");
       video.srcObject = stream;
       await video.play().catch(() => {});
@@ -527,6 +558,7 @@
   function stopEnrollCamera() {
     stopStream(state.enrollStream);
     state.enrollStream = null;
+    state.enrollCamStartedAt = 0;
     const video = $("#enroll-video");
     if (video) video.srcObject = null;
     $("#enroll-cam-placeholder").classList.remove("hidden");
@@ -545,11 +577,17 @@
     }
 
     if (!state.enrollStream) {
-      showFeedback(fb, "Starting webcam...", "info");
+      showFeedback(fb, "Starting HD webcam...", "info");
       const started = await startEnrollCamera();
       if (!started) return;
-      // Wait briefly for camera exposure and video dimensions to stabilize
-      await new Promise((r) => setTimeout(r, 650));
+    }
+
+    // Ensure at least 1.5s elapsed after camera start so auto-focus & exposure settle
+    const elapsed = Date.now() - (state.enrollCamStartedAt || 0);
+    if (elapsed < 1500) {
+      const waitMs = 1500 - elapsed;
+      showFeedback(fb, "Adjusting camera focus and exposure...", "info");
+      await new Promise((r) => setTimeout(r, waitMs));
     }
 
     const video = $("#enroll-video");
@@ -560,39 +598,50 @@
 
     captureBtn.disabled = true;
     progressWrap.classList.remove("hidden");
-    progressLabel.textContent = "Capturing snapshots — gently turn head slightly...";
+    progressLabel.textContent = "Capturing sharp HD snapshots (hold still, gently turn head)...";
     progressCount.textContent = `0 / ${count}`;
     progressBar.style.width = "0%";
-    showFeedback(fb, `Capturing ${count} snapshots from webcam...`, "info");
+    showFeedback(fb, `Capturing ${count} HD snapshots (350ms apart)...`, "info");
 
-    const frames = [];
-    for (let i = 0; i < count; i += 1) {
-      // Uses the exact same unmirrored 640x480 capture helper as Take Attendance
-      frames.push(captureVideoFrame(video, 0.82));
+    const allSaved = [];
+    const allErrors = [];
+    let latestCount = 0;
 
-      const done = i + 1;
-      progressCount.textContent = `${done} / ${count}`;
-      progressBar.style.width = `${Math.round((done / count) * 100)}%`;
-
-      if (i < count - 1) {
-        await new Promise((r) => setTimeout(r, 220));
-      }
-    }
-
-    progressLabel.textContent = "Detecting faces (Haar Cascade), cropping & resizing to 100×100...";
     try {
-      const data = await apiJson(`/api/students/${studentId}/images`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ images: frames, allow_fallback: false }),
-      });
-      renderCapturedPreviews(data.saved);
+      // Upload each HD 0.95 frame individually to stay safely below Vercel's 4.5MB body limit
+      for (let i = 0; i < count; i += 1) {
+        const frameData = captureEnrollFrameHD(video);
+        const res = await apiJson(`/api/students/${studentId}/images`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ images: [frameData], allow_fallback: false }),
+        });
+
+        if (Array.isArray(res.saved) && res.saved.length) {
+          allSaved.push(...res.saved);
+          renderCapturedPreviews(allSaved);
+        }
+        if (Array.isArray(res.errors) && res.errors.length) {
+          allErrors.push(...res.errors);
+        }
+        latestCount = res.image_count ?? latestCount;
+
+        const done = i + 1;
+        progressCount.textContent = `${done} / ${count}`;
+        progressBar.style.width = `${Math.round((done / count) * 100)}%`;
+        progressLabel.textContent = `Saved ${allSaved.length} sharp · ${allErrors.length} skipped (blurry/no face)`;
+
+        if (i < count - 1) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+
       const msg =
-        `Saved ${data.saved_count} of ${count} grayscale 100×100 face sample(s) to dataset/. Total for student: ${data.image_count}.` +
-        (data.errors.length ? ` (${data.errors.length} skipped — no face detected)` : "");
-      showFeedback(fb, msg, data.saved_count > 0 ? "success" : "error");
-      if (data.saved_count > 0) {
-        toast(`Captured ${data.saved_count} face images!`, "success");
+        `Saved ${allSaved.length} sharp 100×100 CLAHE face sample(s) to database. Total for student: ${latestCount}.` +
+        (allErrors.length ? ` (${allErrors.length} skipped — blurry or no face detected)` : "");
+      showFeedback(fb, msg, allSaved.length > 0 ? "success" : "error");
+      if (allSaved.length > 0) {
+        toast(`Saved ${allSaved.length} sharp face images!`, "success");
       }
       await loadStudents();
       await loadDashboardStats();
@@ -759,9 +808,11 @@
       ctx.lineWidth = 3;
       ctx.strokeRect(drawX, drawY, boxW, boxH);
 
-      const label = isRecognized
-        ? `${det.name}${det.roll_number ? ` (${det.roll_number})` : ""}`
-        : "Unknown";
+      const pct =
+        typeof det.confidence === "number"
+          ? Math.round(det.confidence)
+          : Math.round(Math.max(0, Math.min(100, (1 - Number(det.distance || 0)) * 100)));
+      const label = isRecognized ? `${det.name} (${pct}%)` : `Unknown (${pct}%)`;
 
       ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
       const textW = ctx.measureText(label).width;

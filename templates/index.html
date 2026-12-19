@@ -39,9 +39,9 @@
           </div>
         </div>
 
-        <div id="model-status-pill" class="status-pill untrained">
+        <div id="model-status-pill" class="status-pill {{ 'trained' if model_trained else 'untrained' }}">
           <span class="pill-dot"></span>
-          <span id="model-status-text">Model untrained</span>
+          <span id="model-status-text">{{ 'Model Trained' if model_trained else 'Model not trained' }}</span>
         </div>
 
         <form method="POST" action="{{ url_for('logout') }}">
@@ -52,6 +52,16 @@
 
     <!-- Main Content -->
     <main class="main-content">
+      <div
+        id="db-warning-banner"
+        class="db-warning-banner {{ 'hidden' if db_configured else '' }}"
+        role="alert"
+      >
+        <strong>Database warning:</strong> <code>DATABASE_URL</code> / <code>POSTGRES_URL</code> is missing.
+        Connect a PostgreSQL database (e.g., Neon, Supabase, or Vercel Postgres) so enrolled students,
+        face samples, attendance, and the trained PCA model persist across Vercel serverless instances.
+      </div>
+
       <!-- ==================== TAB 1: ENROLL STUDENT ==================== -->
       <section id="tab-enroll" class="tab-panel active">
         <header class="page-header">
@@ -167,7 +177,7 @@
               <h3>3. Train PCA Recognition Model (Eigenfaces)</h3>
               <p class="hint-text" style="margin:2px 0 0;">Retrain whenever you enroll new students or add/delete face images.</p>
             </div>
-            <span id="train-header-badge" class="badge">Not trained</span>
+            <span id="train-header-badge" class="badge {{ 'ok' if model_trained else 'warn' }}">{{ 'Model Trained' if model_trained else 'Not trained' }}</span>
           </div>
 
           <div class="two-col">

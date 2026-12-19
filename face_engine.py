@@ -27,6 +27,7 @@ Mathematical pipeline (Turk & Pentland Eigenfaces)
 from __future__ import annotations
 
 import base64
+import io
 import os
 import re
 import time
@@ -37,6 +38,8 @@ import cv2
 import numpy as np
 from sklearn.metrics.pairwise import cosine_distances, euclidean_distances
 
+import database as db
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_ROOT = Path("/tmp") if os.environ.get("VERCEL") else (BASE_DIR / "data")
 DATA_ROOT.mkdir(parents=True, exist_ok=True)
@@ -44,8 +47,9 @@ DATASET_DIR = DATA_ROOT / "dataset"
 MODEL_PATH = DATA_ROOT / "eigenfaces_model.npz"
 
 IMAGE_SIZE: Tuple[int, int] = (100, 100)  # (width, height) -> 100x100 matrix
-DEFAULT_THRESHOLD: float = 650.0  # Scaled L2 threshold: ||w - w_c||_2 / sqrt(k)
-DEFAULT_COSINE_SIM_THRESHOLD: float = 0.55  # Minimum cosine similarity for a match
+DEFAULT_THRESHOLD: float = 650.0  # Scaled L2 reference threshold: ||w - w_c||_2 / sqrt(k)
+DEFAULT_COSINE_SIM_THRESHOLD: float = 0.62  # Minimum L2-normalized cosine similarity
+MIN_SIMILARITY_MARGIN: float = 0.06  # Best must beat 2nd-best student by >= 0.06
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
@@ -74,12 +78,12 @@ class FaceEngine:
         self.sample_files: List[str] = []
         self.classes: List[str] = []
         self.threshold: float = DEFAULT_THRESHOLD
+        self.loaded_trained_at: Optional[str] = None
 
-        if self.model_path.exists():
-            try:
-                self.load_model()
-            except Exception:
-                self.clear_model_state()
+        try:
+            self.load_model_from_db()
+        except Exception:
+            self.clear_model_state()
 
     # ------------------------------------------------------------------
     # State helpers
@@ -105,6 +109,7 @@ class FaceEngine:
         self.sample_roll_nos = []
         self.sample_files = []
         self.classes = []
+        self.loaded_trained_at = None
 
     def student_folder(self, roll_no: str) -> Path:
         safe = self.sanitize_roll_no(roll_no)
@@ -213,19 +218,74 @@ class FaceEngine:
         boxes.sort(key=lambda b: (b[0], b[1]))
         return boxes
 
-    @classmethod
-    def preprocess_face_crop(cls, gray_img: np.ndarray, box: Tuple[int, int, int, int]) -> np.ndarray:
-        """Cleanly crop a face ROI, resize to 100x100, and apply CLAHE normalization."""
+    @staticmethod
+    def crop_face_roi(gray_img: np.ndarray, box: Tuple[int, int, int, int]) -> np.ndarray:
+        """Crop the Haar Cascade box, trimming 10% off left and right edges."""
         x, y, w, h = box
         img_h, img_w = gray_img.shape[:2]
-        pad_x = int(w * 0.04)
-        pad_y = int(h * 0.04)
-        x1 = max(0, x - pad_x)
-        y1 = max(0, y - pad_y)
-        x2 = min(img_w, x + w + pad_x)
-        y2 = min(img_h, y + h + pad_y)
-        roi = gray_img[y1:y2, x1:x2]
+        trim_x = int(w * 0.10)
+        x1 = max(0, x + trim_x)
+        x2 = min(img_w, x + w - trim_x)
+        if x2 <= x1:
+            x1 = max(0, x)
+            x2 = min(img_w, x + w)
+        y1 = max(0, y)
+        y2 = min(img_h, y + h)
+        return gray_img[y1:y2, x1:x2]
+
+    @classmethod
+    def preprocess_face_crop(cls, gray_img: np.ndarray, box: Tuple[int, int, int, int]) -> np.ndarray:
+        """Trim 10% off left/right edges, resize to 100x100, and apply CLAHE."""
+        roi = cls.crop_face_roi(gray_img, box)
         return cls.normalize_face_image(roi)
+
+    def extract_face_sample_bytes(
+        self,
+        bgr_img: np.ndarray,
+        allow_full_image_fallback: bool = False,
+        min_sharpness: float = 50.0,
+    ) -> Dict[str, Any]:
+        """Detect largest face, reject blurry crops (Laplacian var < 50), trim 10% sides, resize 100x100, CLAHE."""
+        gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
+        boxes = self.detect_faces(bgr_img, largest_only=True)
+        used_fallback = False
+
+        if boxes:
+            roi = self.crop_face_roi(gray, boxes[0])
+            blur_score = float(cv2.Laplacian(roi, cv2.CV_64F).var())
+            if blur_score < min_sharpness:
+                return {
+                    "saved": False,
+                    "blurry": True,
+                    "sharpness": round(blur_score, 1),
+                    "reason": f"Blurry face skipped (sharpness {blur_score:.1f} < {min_sharpness:.1f}).",
+                }
+            face_img = self.normalize_face_image(roi)
+        elif allow_full_image_fallback:
+            blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+            if blur_score < min_sharpness:
+                return {
+                    "saved": False,
+                    "blurry": True,
+                    "sharpness": round(blur_score, 1),
+                    "reason": f"Blurry image skipped (sharpness {blur_score:.1f} < {min_sharpness:.1f}).",
+                }
+            face_img = self.normalize_face_image(gray)
+            used_fallback = True
+        else:
+            return {"saved": False, "reason": "No face detected in image."}
+
+        ok, buf = cv2.imencode(".png", face_img)
+        if not ok:
+            return {"saved": False, "reason": "Failed to encode face crop."}
+        return {
+            "saved": True,
+            "used_fallback": used_fallback,
+            "sharpness": round(blur_score, 1),
+            "matrix_shape": list(face_img.shape),
+            "image_bytes": buf.tobytes(),
+            "preview": self.encode_image_base64(face_img),
+        }
 
     def save_face_from_image(
         self,
@@ -233,22 +293,13 @@ class FaceEngine:
         bgr_img: np.ndarray,
         allow_full_image_fallback: bool = False,
     ) -> Dict[str, Any]:
-        """Detect the largest face, apply 100x100 CLAHE pipeline, and save PNG."""
+        """Legacy helper: extract normalized face bytes and also persist to local dataset/."""
+        res = self.extract_face_sample_bytes(bgr_img, allow_full_image_fallback=allow_full_image_fallback)
+        if not res["saved"]:
+            return res
+
         folder = self.student_folder(roll_no)
         folder.mkdir(parents=True, exist_ok=True)
-
-        gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
-        boxes = self.detect_faces(bgr_img, largest_only=True)
-        used_fallback = False
-
-        if boxes:
-            face_img = self.preprocess_face_crop(gray, boxes[0])
-        elif allow_full_image_fallback:
-            face_img = self.normalize_face_image(gray)
-            used_fallback = True
-        else:
-            return {"saved": False, "reason": "No face detected in image."}
-
         existing_indices = []
         for p in folder.iterdir():
             if p.suffix.lower() in ALLOWED_EXTENSIONS and p.stem.startswith("face_"):
@@ -258,15 +309,9 @@ class FaceEngine:
                     pass
         next_idx = max(existing_indices, default=0) + 1
         out_path = folder / f"face_{next_idx:03d}.png"
-        cv2.imwrite(str(out_path), face_img)
-
-        return {
-            "saved": True,
-            "filename": out_path.name,
-            "used_fallback": used_fallback,
-            "matrix_shape": list(face_img.shape),
-            "preview": self.encode_image_base64(face_img),
-        }
+        out_path.write_bytes(res["image_bytes"])
+        res["filename"] = out_path.name
+        return res
 
     def list_student_images(self, roll_no: str) -> List[Path]:
         folder = self.student_folder(roll_no)
@@ -285,29 +330,42 @@ class FaceEngine:
     # ------------------------------------------------------------------
 
     def load_dataset_matrix(self) -> Tuple[np.ndarray, List[str], List[str]]:
-        """Flatten every saved 100x100 grayscale image and stack into matrix X (N x D)."""
+        """Load 100x100 grayscale face vectors from PostgreSQL/SQLite `face_samples` (with disk fallback)."""
         vectors: List[np.ndarray] = []
         labels: List[str] = []
         files: List[str] = []
 
-        if not self.dataset_dir.exists():
-            return np.empty((0, IMAGE_SIZE[0] * IMAGE_SIZE[1]), dtype=np.float64), [], []
-
-        for student_dir in sorted(self.dataset_dir.iterdir()):
-            if not student_dir.is_dir():
+        db_samples = db.list_all_face_samples()
+        for sample in db_samples:
+            raw = sample.get("image_bytes")
+            if not raw:
                 continue
-            roll_no = student_dir.name
-            for img_path in sorted(student_dir.iterdir()):
-                if not img_path.is_file() or img_path.suffix.lower() not in ALLOWED_EXTENSIONS:
+            arr = np.frombuffer(raw, dtype=np.uint8)
+            img = cv2.imdecode(arr, cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                continue
+            if (img.shape[1], img.shape[0]) != IMAGE_SIZE:
+                img = self.normalize_face_image(img)
+            vectors.append(img.astype(np.float64).flatten())
+            labels.append(sample["roll_no"])
+            files.append(f"{sample['roll_no']}/{sample['filename']}")
+
+        if not vectors and self.dataset_dir.exists():
+            for student_dir in sorted(self.dataset_dir.iterdir()):
+                if not student_dir.is_dir():
                     continue
-                img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
-                if img is None:
-                    continue
-                if (img.shape[1], img.shape[0]) != IMAGE_SIZE:
-                    img = self.normalize_face_image(img)
-                vectors.append(img.astype(np.float64).flatten())
-                labels.append(roll_no)
-                files.append(f"{roll_no}/{img_path.name}")
+                roll_no = student_dir.name
+                for img_path in sorted(student_dir.iterdir()):
+                    if not img_path.is_file() or img_path.suffix.lower() not in ALLOWED_EXTENSIONS:
+                        continue
+                    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+                    if img is None:
+                        continue
+                    if (img.shape[1], img.shape[0]) != IMAGE_SIZE:
+                        img = self.normalize_face_image(img)
+                    vectors.append(img.astype(np.float64).flatten())
+                    labels.append(roll_no)
+                    files.append(f"{roll_no}/{img_path.name}")
 
         if not vectors:
             return np.empty((0, IMAGE_SIZE[0] * IMAGE_SIZE[1]), dtype=np.float64), [], []
@@ -397,9 +455,28 @@ class FaceEngine:
         self.classes = sorted(set(labels))
         self.threshold = float(threshold)
 
-        self.save_model()
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         variance_retained = float(np.sum(ratios) * 100.0)
+
+        # Persist serialized PCA model bytes directly into PostgreSQL/SQLite `trained_model`
+        model_bytes = self.serialize_model_bytes()
+        saved_meta = db.save_trained_model(
+            model_bytes=model_bytes,
+            num_samples=n_samples,
+            num_students=len(self.classes),
+            n_components=k,
+            variance_retained=variance_retained,
+            threshold=self.threshold,
+        )
+        self.loaded_trained_at = saved_meta.get("trained_at")
+
+        # Also keep a local file copy when not on Vercel (best-effort)
+        if not os.environ.get("VERCEL"):
+            try:
+                self.model_path.parent.mkdir(parents=True, exist_ok=True)
+                self.model_path.write_bytes(model_bytes)
+            except OSError:
+                pass
 
         top_eigenvalues = [
             {
@@ -412,6 +489,7 @@ class FaceEngine:
         ]
 
         return {
+            "trained": True,
             "num_samples": n_samples,
             "num_features": n_features,
             "num_students": len(self.classes),
@@ -419,6 +497,7 @@ class FaceEngine:
             "max_components": max_components,
             "variance_retained": round(variance_retained, 2),
             "threshold": round(self.threshold, 2),
+            "trained_at": self.loaded_trained_at,
             "training_time_ms": round(elapsed_ms, 2),
             "top_eigenvalues": top_eigenvalues,
             "shapes": {
@@ -433,12 +512,13 @@ class FaceEngine:
             },
         }
 
-    def save_model(self) -> None:
+    def serialize_model_bytes(self) -> bytes:
+        """Serialize the trained PCA model arrays into compressed `.npz` bytes."""
         if not self.is_trained:
-            raise RuntimeError("Cannot save an untrained model.")
-        self.model_path.parent.mkdir(parents=True, exist_ok=True)
+            raise RuntimeError("Cannot serialize an untrained model.")
+        buf = io.BytesIO()
         np.savez_compressed(
-            str(self.model_path),
+            buf,
             mean_face=self.mean_face,
             components=self.components,
             explained_variance=self.explained_variance,
@@ -451,9 +531,12 @@ class FaceEngine:
             classes=np.array(self.classes, dtype=str),
             threshold=np.array([self.threshold], dtype=np.float64),
         )
+        return buf.getvalue()
 
-    def load_model(self) -> None:
-        data = np.load(str(self.model_path), allow_pickle=False)
+    def load_model_from_bytes(self, model_bytes: bytes) -> None:
+        """Deserialize PCA model arrays directly from `.npz` bytes into memory."""
+        buf = io.BytesIO(model_bytes)
+        data = np.load(buf, allow_pickle=False)
         self.mean_face = data["mean_face"].astype(np.float64)
         self.components = data["components"].astype(np.float64)
         self.explained_variance = data["explained_variance"].astype(np.float64)
@@ -468,6 +551,46 @@ class FaceEngine:
         self.sample_files = [str(x) for x in data["sample_files"].tolist()]
         self.classes = [str(x) for x in data["classes"].tolist()]
         self.threshold = float(data["threshold"][0])
+
+    def load_model_from_db(self) -> bool:
+        """Ensure this serverless instance has the latest trained PCA model loaded from DB."""
+        meta = db.get_model_state()
+        if not meta:
+            if self.is_trained:
+                self.clear_model_state()
+            return False
+
+        # Reload only when not loaded yet or another instance saved a newer trained_at
+        if self.is_trained and self.loaded_trained_at == meta.get("trained_at"):
+            return True
+
+        record = db.load_trained_model()
+        if not record or not record.get("model_bytes"):
+            self.clear_model_state()
+            return False
+
+        self.load_model_from_bytes(record["model_bytes"])
+        self.loaded_trained_at = record.get("trained_at")
+        return self.is_trained
+
+    def save_model(self) -> None:
+        if not self.is_trained:
+            raise RuntimeError("Cannot save an untrained model.")
+        model_bytes = self.serialize_model_bytes()
+        variance_retained = float(np.sum(self.explained_variance_ratio) * 100.0)
+        saved_meta = db.save_trained_model(
+            model_bytes=model_bytes,
+            num_samples=len(self.sample_roll_nos),
+            num_students=len(self.classes),
+            n_components=int(self.components.shape[0]),
+            variance_retained=variance_retained,
+            threshold=self.threshold,
+        )
+        self.loaded_trained_at = saved_meta.get("trained_at")
+
+    def load_model(self) -> None:
+        if not self.load_model_from_db() and self.model_path.exists():
+            self.load_model_from_bytes(self.model_path.read_bytes())
 
     def set_threshold(self, threshold: float) -> float:
         self.threshold = max(0.05, float(threshold))
@@ -506,21 +629,29 @@ class FaceEngine:
         score = max(0.0, min(100.0, (1.0 - ratio) * 100.0))
         return round(score, 2)
 
+    @staticmethod
+    def _l2_normalize_rows(matrix: np.ndarray) -> np.ndarray:
+        """L2-normalize every row vector to unit length."""
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        return matrix / np.maximum(norms, 1e-10)
+
     def recognize_image(
         self,
         bgr_img: np.ndarray,
         metric: str = "cosine",
         student_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Detect and recognize ALL faces in a frame using automatic internal thresholds."""
+        """Detect and recognize ALL faces using L2-normalized PCA Cosine Similarity + margin check.
+
+        A face is marked ``recognized`` only when:
+        - best combined cosine similarity (mean vector + top-3 nearest samples) >= 0.62, AND
+        - when 2+ students are enrolled, it beats the 2nd-best student by >= 0.06.
+        """
         if not self.is_trained:
             raise RuntimeError("Model is not trained yet. Click Train Model first.")
 
         metric_key = "euclidean" if metric.lower() == "euclidean" else "cosine"
-        if metric_key == "cosine":
-            active_threshold = DEFAULT_COSINE_SIM_THRESHOLD  # min similarity
-        else:
-            active_threshold = float(self.threshold)  # max scaled L2 distance
+        active_threshold = DEFAULT_COSINE_SIM_THRESHOLD
 
         gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
         # Multi-face detection: keep EVERY detected face in the frame
@@ -538,18 +669,28 @@ class FaceEngine:
             self.vector_to_image(self.mean_face, normalize_for_display=False)
         )
 
-        # Build per-student mean projection (centroid) matrix
+        # L2-normalize all enrolled PCA projections and build per-student unit mean vectors
+        norm_projections = self._l2_normalize_rows(self.projections)  # (N, k)
         unique_rolls = sorted(set(self.sample_roll_nos))
-        centroids = []
+        student_indices: Dict[str, List[int]] = {}
+        centroid_units: List[np.ndarray] = []
+        raw_centroids: List[np.ndarray] = []
+
         for roll in unique_rolls:
             idxs = [i for i, r in enumerate(self.sample_roll_nos) if r == roll]
-            centroids.append(np.mean(self.projections[idxs], axis=0))
-        centroid_matrix = np.vstack(centroids)  # (C, k)
+            student_indices[roll] = idxs
+            raw_c = np.mean(self.projections[idxs], axis=0)
+            raw_centroids.append(raw_c)
+            unit_mean = np.mean(norm_projections[idxs], axis=0)
+            unit_mean = unit_mean / max(float(np.linalg.norm(unit_mean)), 1e-10)
+            centroid_units.append(unit_mean)
+
+        raw_centroid_matrix = np.vstack(raw_centroids)  # (C, k)
 
         if not boxes:
             return {
                 "status": "no_face",
-                "message": "No face detected — move closer and face the camera directly",
+                "message": "No faces detected — check lighting or move closer",
                 "best_match": None,
                 "box": None,
                 "score": None,
@@ -557,6 +698,7 @@ class FaceEngine:
                 "faces_detected": 0,
                 "metric": metric_key,
                 "threshold": round(active_threshold, 4),
+                "min_margin": MIN_SIMILARITY_MARGIN,
                 "top_eigenvalues": top_eigs,
                 "detections": [],
                 "results": [],
@@ -565,52 +707,66 @@ class FaceEngine:
 
         for box in boxes:
             x, y, w, h = box
-            face_img = self.preprocess_face_crop(gray, box)  # 100x100 CLAHE grayscale matrix
+            face_img = self.preprocess_face_crop(gray, box)  # 10% trim + 100x100 + CLAHE
             x_vec = face_img.astype(np.float64).flatten()  # (10000,)
             centered = x_vec - self.mean_face
 
-            # Project into lower-dimensional eigenspace: w = (x - mu) @ V_k^T
+            # Project into lower-dimensional PCA eigenspace: w = (x - mu) @ V_k^T
             proj = centered @ self.components.T  # (k,)
+            proj_norm = max(float(np.linalg.norm(proj)), 1e-10)
+            proj_unit = proj / proj_norm  # L2-normalized query vector
 
-            # Reconstruct Eigenface approximation: x_hat = mu + w @ V_k
+            # Reconstruct Eigenface approximation for Math View: x_hat = mu + w @ V_k
             reconstructed_vec = self.mean_face + proj @ self.components
             recon_error = float(np.linalg.norm(x_vec - reconstructed_vec))
             recon_mse = float(np.mean((x_vec - reconstructed_vec) ** 2))
             recon_img = self.vector_to_image(reconstructed_vec, normalize_for_display=False)
 
-            # Compare against per-student centroids using scikit-learn
+            # Raw/scaled L2 distance references for Math View
             proj_2d = proj.reshape(1, -1)
-            raw_l2_dists = euclidean_distances(centroid_matrix, proj_2d).ravel()
+            raw_l2_dists = euclidean_distances(raw_centroid_matrix, proj_2d).ravel()
             scaled_l2_dists = raw_l2_dists / k_scale
-            cos_dists = np.clip(cosine_distances(centroid_matrix, proj_2d).ravel(), 0.0, 2.0)
-            cos_sims = 1.0 - cos_dists
 
+            # Cosine similarity against each student's mean vector AND top-3 nearest samples
             ranked_entries = []
             for idx, roll in enumerate(unique_rolls):
-                c_sim = float(cos_sims[idx])
-                c_dist = float(cos_dists[idx])
-                raw_d = float(raw_l2_dists[idx])
-                scaled_d = float(scaled_l2_dists[idx])
+                idxs = student_indices[roll]
+                centroid_sim = float(np.clip(np.dot(centroid_units[idx], proj_unit), -1.0, 1.0))
+
+                sample_sims = np.clip(norm_projections[idxs] @ proj_unit, -1.0, 1.0)
+                top_n = min(3, len(sample_sims))
+                top3_sim = float(np.mean(np.sort(sample_sims)[-top_n:]))
+
+                combined_sim = float(np.clip(0.5 * centroid_sim + 0.5 * top3_sim, -1.0, 1.0))
+                cos_dist = 1.0 - combined_sim
+
                 ranked_entries.append((roll, {
-                    "cosine_similarity": c_sim,
-                    "cosine_distance": c_dist,
-                    "euclidean_distance": raw_d,
-                    "scaled_l2_distance": scaled_d,
-                    "distance": c_dist if metric_key == "cosine" else scaled_d,
+                    "cosine_similarity": combined_sim,
+                    "centroid_similarity": centroid_sim,
+                    "top3_similarity": top3_sim,
+                    "cosine_distance": cos_dist,
+                    "euclidean_distance": float(raw_l2_dists[idx]),
+                    "scaled_l2_distance": float(scaled_l2_dists[idx]),
+                    "distance": cos_dist,
                 }))
 
-            if metric_key == "cosine":
-                ranked = sorted(ranked_entries, key=lambda kv: kv[1]["cosine_similarity"], reverse=True)
-                best_roll, best_stats = ranked[0]
-                matched = best_stats["cosine_similarity"] >= active_threshold
-                primary_score = round(best_stats["cosine_similarity"], 4)
-            else:
-                ranked = sorted(ranked_entries, key=lambda kv: kv[1]["scaled_l2_distance"])
-                best_roll, best_stats = ranked[0]
-                matched = best_stats["scaled_l2_distance"] <= active_threshold
-                primary_score = round(best_stats["scaled_l2_distance"], 2)
+            ranked = sorted(ranked_entries, key=lambda kv: kv[1]["cosine_similarity"], reverse=True)
+            best_roll, best_stats = ranked[0]
+            best_sim = best_stats["cosine_similarity"]
 
-            confidence = self._distance_to_confidence(best_stats["distance"], active_threshold, metric_key)
+            # Require >= 0.62 similarity AND >= 0.06 margin over 2nd-best student (when 2+ enrolled)
+            if len(ranked) >= 2:
+                second_sim = ranked[1][1]["cosine_similarity"]
+                margin = best_sim - second_sim
+                has_margin = margin >= MIN_SIMILARITY_MARGIN
+            else:
+                margin = 1.0
+                has_margin = True
+
+            matched = (best_sim >= DEFAULT_COSINE_SIM_THRESHOLD) and has_margin
+            primary_score = round(best_sim, 4)
+
+            confidence = self._distance_to_confidence(best_stats["cosine_distance"], active_threshold, "cosine")
             student_info = (student_lookup or {}).get(best_roll) if matched else None
             display_name = (
                 student_info["name"] if (matched and student_info) else (best_roll if matched else "Unknown")
@@ -646,7 +802,9 @@ class FaceEngine:
                     "euclidean_distance": round(stats["euclidean_distance"], 2),
                     "scaled_l2_distance": round(stats["scaled_l2_distance"], 2),
                     "cosine_similarity": round(stats["cosine_similarity"], 4),
-                    "confidence": self._distance_to_confidence(stats["distance"], active_threshold, metric_key),
+                    "centroid_similarity": round(stats["centroid_similarity"], 4),
+                    "top3_similarity": round(stats["top3_similarity"], 4),
+                    "confidence": self._distance_to_confidence(stats["cosine_distance"], active_threshold, "cosine"),
                 })
 
             detections.append({
@@ -657,6 +815,7 @@ class FaceEngine:
                 "name": display_name if matched else "Unknown",
                 "roll_number": best_roll if matched else None,
                 "status": face_status,
+                "confidence": round(float(confidence), 1),
                 "distance": round(best_stats["distance"], 4),
             })
 
@@ -672,9 +831,13 @@ class FaceEngine:
                 "euclidean_distance": round(best_stats["euclidean_distance"], 2),
                 "scaled_l2_distance": round(best_stats["scaled_l2_distance"], 2),
                 "cosine_similarity": round(best_stats["cosine_similarity"], 4),
+                "centroid_similarity": round(best_stats["centroid_similarity"], 4),
+                "top3_similarity": round(best_stats["top3_similarity"], 4),
+                "similarity_margin": round(float(margin), 4),
                 "confidence": confidence,
-                "metric": metric_key,
+                "metric": "cosine",
                 "threshold": round(active_threshold, 4),
+                "min_margin": MIN_SIMILARITY_MARGIN,
                 "reconstruction_l2_error": round(recon_error, 2),
                 "reconstruction_mse": round(recon_mse, 2),
                 "input_face_preview": self.encode_image_base64(face_img),
@@ -699,13 +862,13 @@ class FaceEngine:
             status = "recognized"
             unique_names = list(dict.fromkeys(recognized_names))
             if len(results) == 1:
-                message = f"Recognized: {unique_names[0]} (score: {primary['score']:.2f})"
+                message = f"Recognized: {unique_names[0]} (sim: {primary['score']:.2f}, margin: {primary['similarity_margin']:.2f})"
             else:
                 message = f"Recognized {len(recognized_names)} of {len(results)} face(s): {', '.join(unique_names)}"
         else:
             status = "unknown"
             message = (
-                f"Unknown face (score: {primary['score']:.2f})"
+                f"Unknown face (sim: {primary['score']:.2f}, margin: {primary['similarity_margin']:.2f})"
                 if len(results) == 1
                 else f"Detected {len(results)} unknown face(s)"
             )
@@ -718,8 +881,9 @@ class FaceEngine:
             "score": primary["score"],
             "similarity": primary["cosine_similarity"],
             "faces_detected": len(results),
-            "metric": metric_key,
+            "metric": "cosine",
             "threshold": round(active_threshold, 4),
+            "min_margin": MIN_SIMILARITY_MARGIN,
             "top_eigenvalues": top_eigs,
             "detections": detections,
             "results": results,
@@ -795,17 +959,25 @@ class FaceEngine:
         }
 
     def reconstruct_sample(self, sample_file: str, k_components: int) -> Dict[str, Any]:
-        """Reconstruct a dataset face image using only the first ``k_components`` Eigenfaces."""
+        """Reconstruct a dataset face image (from DB or local disk) using first k Eigenfaces."""
         if not self.is_trained:
             raise RuntimeError("Model is not trained yet.")
 
-        target = (self.dataset_dir / sample_file).resolve()
-        if not str(target).startswith(str(self.dataset_dir.resolve())) or not target.is_file():
-            raise ValueError("Sample image not found.")
+        img = None
+        if "/" in sample_file:
+            roll_no, filename = sample_file.split("/", 1)
+            raw = db.get_face_sample_bytes(roll_no, filename)
+            if raw:
+                arr = np.frombuffer(raw, dtype=np.uint8)
+                img = cv2.imdecode(arr, cv2.IMREAD_GRAYSCALE)
 
-        img = cv2.imread(str(target), cv2.IMREAD_GRAYSCALE)
         if img is None:
-            raise ValueError("Failed to read sample image.")
+            target = (self.dataset_dir / sample_file).resolve()
+            if str(target).startswith(str(self.dataset_dir.resolve())) and target.is_file():
+                img = cv2.imread(str(target), cv2.IMREAD_GRAYSCALE)
+
+        if img is None:
+            raise ValueError("Sample image not found.")
         if (img.shape[1], img.shape[0]) != IMAGE_SIZE:
             img = cv2.resize(img, IMAGE_SIZE, interpolation=cv2.INTER_AREA)
 
