@@ -11,8 +11,8 @@ from typing import Any
 from werkzeug.security import check_password_hash, generate_password_hash
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_IS_VERCEL = bool(os.environ.get("VERCEL"))
-MODELS_DIR = Path("/tmp/frs/models") if _IS_VERCEL else PROJECT_ROOT / "models"
+_USE_TMP_STORAGE = bool(os.environ.get("VERCEL")) or not os.access(PROJECT_ROOT, os.W_OK)
+MODELS_DIR = Path("/tmp/frs/models") if _USE_TMP_STORAGE else PROJECT_ROOT / "models"
 DB_PATH = MODELS_DIR / "frs.db"
 
 DEFAULT_ADMIN_USERNAME = "admin"

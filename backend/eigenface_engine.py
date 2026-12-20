@@ -46,9 +46,9 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_IS_VERCEL = bool(os.environ.get("VERCEL"))
-DATASET_DIR = Path("/tmp/frs/dataset") if _IS_VERCEL else PROJECT_ROOT / "dataset"
-MODELS_DIR = Path("/tmp/frs/models") if _IS_VERCEL else PROJECT_ROOT / "models"
+_USE_TMP_STORAGE = bool(os.environ.get("VERCEL")) or not os.access(PROJECT_ROOT, os.W_OK)
+DATASET_DIR = Path("/tmp/frs/dataset") if _USE_TMP_STORAGE else PROJECT_ROOT / "dataset"
+MODELS_DIR = Path("/tmp/frs/models") if _USE_TMP_STORAGE else PROJECT_ROOT / "models"
 MODEL_FILE = MODELS_DIR / "eigenface_model.pkl"
 
 
