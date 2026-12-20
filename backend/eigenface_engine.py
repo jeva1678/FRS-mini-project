@@ -245,9 +245,9 @@ class EigenfaceEngine:
         face_cascade, _ = self._load_cascades()
         faces = face_cascade.detectMultiScale(
             equalized,
-            scaleFactor=1.15,
-            minNeighbors=5,
-            minSize=(80, 80),
+            scaleFactor=1.1,
+            minNeighbors=4,
+            minSize=(40, 40),
         )
 
         if len(faces) == 0:
@@ -375,9 +375,9 @@ class EigenfaceEngine:
         face_cascade, _ = self._load_cascades()
         faces = face_cascade.detectMultiScale(
             equalized_for_detect,
-            scaleFactor=1.15,
-            minNeighbors=5,
-            minSize=(80, 80),
+            scaleFactor=1.1,
+            minNeighbors=4,
+            minSize=(40, 40),
         )
         if len(faces) == 0:
             raise ValueError("No face detected. Position your face clearly in front of the camera.")
@@ -801,9 +801,9 @@ class EigenfaceEngine:
         face_cascade, _ = self._load_cascades()
         detected_boxes = face_cascade.detectMultiScale(
             equalized,
-            scaleFactor=1.15,
-            minNeighbors=5,
-            minSize=(80, 80),
+            scaleFactor=1.1,
+            minNeighbors=4,
+            minSize=(40, 40),
         )
 
         # Support both explicit covariance-matrix models and legacy sklearn PCA models

@@ -381,11 +381,12 @@ async function startEnrollCamera() {
     enrollPlaceholder.classList.add("hidden");
     enrollStartCamBtn.disabled = true;
     enrollStopCamBtn.disabled = false;
-    setHaarBadge("searching", "Searching for Face…");
+    setHaarBadge("searching", "Camera Active");
     startHaarDetectionLoop();
     return true;
   } catch (err) {
-    setHaarBadge("error", "Camera Blocked");
+    const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+    setHaarBadge("error", denied ? "Permission Denied" : "Camera Unavailable");
     showToast(`Camera access denied: ${err.message}`, "error");
     return false;
   }
@@ -686,7 +687,19 @@ document.getElementById("refresh-students-btn")?.addEventListener("click", loadS
 
 const videoEl = document.getElementById("attendance-video");
 const attendanceOverlay = document.getElementById("attendance-overlay");
+const attendanceCameraBadge = document.getElementById("attendance-camera-badge");
 const placeholderEl = document.getElementById("camera-placeholder");
+
+function setAttendanceCameraBadge(state, label) {
+  if (!attendanceCameraBadge) return;
+  const styles = {
+    off: "bg-slate-800 text-slate-300 ring-slate-700",
+    active: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+    error: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
+  };
+  attendanceCameraBadge.className = `inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${styles[state] || styles.off}`;
+  attendanceCameraBadge.textContent = label;
+}
 const startSessionBtn = document.getElementById("start-session-btn");
 const stopSessionBtn = document.getElementById("stop-session-btn");
 const livenessModeSelect = document.getElementById("liveness-mode-select");
@@ -930,6 +943,7 @@ async function startAttendanceSession() {
     videoEl.classList.remove("hidden");
     attendanceOverlay.classList.remove("hidden");
     placeholderEl.classList.add("hidden");
+    setAttendanceCameraBadge("active", "Camera Active");
 
     attendanceSessionToken = session.session_token;
     seenAlreadyMarked.clear();
@@ -945,7 +959,11 @@ async function startAttendanceSession() {
     runAttendanceTick();
     attendanceLoopTimer = setInterval(runAttendanceTick, 480);
   } catch (err) {
+    const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
     stopAttendanceCamera();
+    if (denied) {
+      setAttendanceCameraBadge("error", "Permission Denied");
+    }
     showToast(`Could not start session: ${err.message}`, "error");
   }
 }
@@ -981,6 +999,7 @@ function stopAttendanceCamera() {
   if (stopSessionBtn) stopSessionBtn.disabled = true;
   if (nextChallengeBtn) nextChallengeBtn.disabled = true;
   if (livenessModeSelect) livenessModeSelect.disabled = false;
+  setAttendanceCameraBadge("off", "Camera Off");
   updateLivenessUI({
     stage: "inactive",
     prompt: "Start a session to activate Blink / Head-Turn verification",
