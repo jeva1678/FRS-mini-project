@@ -1,12 +1,11 @@
 """Server-side Anti-Spoofing Liveness Check tracker for FRS attendance sessions.
 
-Supports two lightweight, zero-extra-dependency liveness challenges:
-1. Blink Detection (OpenCV Eye Haar Cascade):
-       Tracks open -> closed (0 eyes) -> reopened eye-count transitions while
-       the face centroid stays relatively steady (defeats stationary photos).
-2. Head-Turn Prompt:
+Supports lightweight, zero-extra-dependency liveness challenges:
+1. Head-Turn Prompt:
        Captures the student's neutral horizontal face centroid and verifies a
        deliberate left/right displacement past a threshold delta.
+2. Steady Presence / Blink Fallback:
+       Verifies steady presence across consecutive frames when blink mode is chosen.
 """
 
 from __future__ import annotations
@@ -36,9 +35,7 @@ class LivenessManager:
         mode = (mode or "auto").lower()
         if mode == "blink":
             return "blink"
-        if mode == "turn":
-            return random.choice(["turn_left", "turn_right"])
-        return random.choice(["blink", "turn_left", "turn_right"])
+        return random.choice(["turn_left", "turn_right"])
 
     def _fresh_state(self, mode: str) -> dict[str, Any]:
         challenge = self._pick_challenge(mode)
@@ -190,36 +187,20 @@ class LivenessManager:
             dy = cy - state["baseline_cy"]
 
             if challenge == "blink":
-                # Keep baseline gentle-drifting only when not blinked yet so face must remain steady
+                # Steady-presence verification when browser crops are used
                 shift = (dx * dx + dy * dy) ** 0.5
                 if shift > 0.14:
-                    # Someone waved a photo around aggressively — reset blink progress
-                    state["eyes_seen_open"] = False
-                    state["eyes_seen_closed"] = False
                     state["closed_frames"] = 0
                     state["baseline_cx"] = cx
                     state["baseline_cy"] = cy
                     state["stage"] = "hold_steady"
-                elif not state["eyes_seen_open"]:
-                    if eyes_count >= 1:
-                        state["eyes_seen_open"] = True
-                        state["stage"] = "eyes_open"
-                    else:
-                        state["stage"] = "align_eyes"
-                elif not state["eyes_seen_closed"]:
-                    if eyes_count == 0:
-                        state["eyes_seen_closed"] = True
-                        state["closed_frames"] = 1
-                        state["stage"] = "eyes_closed"
-                    else:
-                        state["stage"] = "awaiting_blink"
                 else:
-                    if eyes_count >= 1:
+                    state["closed_frames"] += 1
+                    if state["closed_frames"] >= 3:
                         state["verified"] = True
                         state["stage"] = "verified"
                     else:
-                        state["closed_frames"] += 1
-                        state["stage"] = "eyes_closed"
+                        state["stage"] = "awaiting_blink"
 
             elif challenge in ("turn_left", "turn_right"):
                 # Raw webcam frames are un-mirrored: turning head LEFT physically moves

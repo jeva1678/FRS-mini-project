@@ -9,7 +9,7 @@ const TOTAL_ENROLL_SAMPLES = 20;
 const TAB_META = {
   enroll: {
     title: "Enroll Student",
-    subtitle: "Capture 20 aligned face samples via OpenCV Haar Cascades and auto-retrain PCA",
+    subtitle: "Capture 20 aligned face samples via browser face detection and auto-retrain PCA",
   },
   attendance: {
     title: "Take Attendance",
@@ -328,30 +328,138 @@ function clearOverlay() {
   ctx?.clearRect(0, 0, enrollOverlay.width, enrollOverlay.height);
 }
 
+// ---------------------------------------------------------------------------
+// Browser-Side Face Detection (MediaPipe CDN with Centered Guide Fallback)
+// ---------------------------------------------------------------------------
+
+let mpDetector = null;
+let mpInitFailed = false;
+let mpLastResult = null;
+let mpPendingResolve = null;
+
+async function getBrowserFaceDetector() {
+  if (mpInitFailed) return null;
+  if (mpDetector) return mpDetector;
+  if (typeof window.FaceDetection !== "function") {
+    mpInitFailed = true;
+    return null;
+  }
+  try {
+    const detector = new window.FaceDetection({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${file}`,
+    });
+    detector.setOptions({ model: "short", minDetectionConfidence: 0.5 });
+    detector.onResults((results) => {
+      mpLastResult = results;
+      if (mpPendingResolve) {
+        const resolve = mpPendingResolve;
+        mpPendingResolve = null;
+        resolve(results);
+      }
+    });
+    mpDetector = detector;
+    return mpDetector;
+  } catch (err) {
+    mpInitFailed = true;
+    return null;
+  }
+}
+
+function getCenteredGuideBox(vw, vh) {
+  const w = Math.round(vw * 0.46);
+  const h = Math.round(vh * 0.68);
+  const x = Math.round((vw - w) / 2);
+  const y = Math.round((vh - h) / 2);
+  return {
+    detected: true,
+    fallback: true,
+    box: { x, y, w, h },
+    frame_width: vw,
+    frame_height: vh,
+  };
+}
+
+async function detectFaceInBrowser(video) {
+  if (!video || !video.videoWidth || !video.videoHeight) return null;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+
+  const detector = await getBrowserFaceDetector();
+  if (!detector) {
+    return getCenteredGuideBox(vw, vh);
+  }
+
+  try {
+    const results = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        mpPendingResolve = null;
+        resolve(mpLastResult || { detections: [] });
+      }, 350);
+      mpPendingResolve = (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      };
+      detector.send({ image: video }).catch((err) => {
+        clearTimeout(timer);
+        mpPendingResolve = null;
+        reject(err);
+      });
+    });
+
+    const dets = results?.detections || [];
+    if (dets.length === 0) {
+      return { detected: false, fallback: false, box: null, frame_width: vw, frame_height: vh };
+    }
+
+    const bb = dets[0].boundingBox;
+    const rawW = Math.round(bb.width * vw);
+    const rawH = Math.round(bb.height * vh);
+    const rawX = Math.round((bb.xCenter - bb.width / 2) * vw);
+    const rawY = Math.round((bb.yCenter - bb.height / 2) * vh);
+    const x = Math.max(0, rawX);
+    const y = Math.max(0, rawY);
+    const w = Math.max(20, Math.min(vw - x, rawW));
+    const h = Math.max(20, Math.min(vh - y, rawH));
+
+    return {
+      detected: true,
+      fallback: false,
+      count: dets.length,
+      box: { x, y, w, h },
+      frame_width: vw,
+      frame_height: vh,
+    };
+  } catch (err) {
+    mpInitFailed = true;
+    return getCenteredGuideBox(vw, vh);
+  }
+}
+
+function cropFace100x100(video, box, quality = 0.8) {
+  if (!video || !video.videoWidth || !video.videoHeight || !box) return null;
+  const offscreen = document.createElement("canvas");
+  offscreen.width = 100;
+  offscreen.height = 100;
+  const ctx = offscreen.getContext("2d");
+  ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, 100, 100);
+  return offscreen.toDataURL("image/jpeg", quality);
+}
+
 async function runHaarDetectionTick() {
   if (!enrollCameraStream || enrollDetectBusy || isEnrolling) return;
-  const frameUrl = grabEnrollFrameDataUrl(320, 240, 0.6);
-  if (!frameUrl) return;
+  if (!enrollVideo || !enrollVideo.videoWidth) return;
 
   enrollDetectBusy = true;
   try {
-    const res = await apiFetch("/api/enroll/detect", {
-      method: "POST",
-      body: JSON.stringify({ image: frameUrl }),
-    });
-    if (!enrollCameraStream || isEnrolling) return;
-    if (res.detected && res.box) {
-      drawFaceOverlay(res.box, res.frame_width, res.frame_height, "Haar Face Lock");
-      setHaarBadge("locked", res.count > 1 ? `${res.count} Faces Detected` : "Face Detected");
+    const det = await detectFaceInBrowser(enrollVideo);
+    if (!enrollCameraStream || isEnrolling || !det) return;
+    if (det.detected && det.box) {
+      const label = det.fallback ? "Face Guide" : "Face Detected";
+      drawFaceOverlay(det.box, det.frame_width, det.frame_height, label);
+      setHaarBadge("locked", det.fallback ? "Face Guide Active" : "Face Detected");
     } else {
       clearOverlay();
       setHaarBadge("searching", "Searching for Face…");
-    }
-  } catch (err) {
-    if (!isEnrolling) {
-      const msg = err?.message || "Detection failed";
-      setHaarBadge("error", msg.length > 36 ? `${msg.slice(0, 35)}…` : msg);
-      if (haarBadge) haarBadge.title = msg;
     }
   } finally {
     enrollDetectBusy = false;
@@ -361,7 +469,7 @@ async function runHaarDetectionTick() {
 function startHaarDetectionLoop() {
   stopHaarDetectionLoop();
   runHaarDetectionTick();
-  enrollDetectTimer = setInterval(runHaarDetectionTick, 420);
+  enrollDetectTimer = setInterval(runHaarDetectionTick, 250);
 }
 
 function stopHaarDetectionLoop() {
@@ -531,7 +639,16 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
   try {
     while (collectedSamples.length < TOTAL_ENROLL_SAMPLES && attempts < maxAttempts) {
       attempts += 1;
-      const frameUrl = grabEnrollFrameDataUrl(320, 240, 0.6);
+      const det = await detectFaceInBrowser(enrollVideo);
+      if (!det || !det.detected || !det.box) {
+        clearOverlay();
+        stageLabel.textContent = "Hold still — searching for face…";
+        setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
+        await sleep(160);
+        continue;
+      }
+
+      const frameUrl = cropFace100x100(enrollVideo, det.box, 0.8);
       if (!frameUrl) {
         await sleep(150);
         continue;
@@ -551,7 +668,6 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
       const data = await response.json().catch(() => ({}));
 
       if (response.status === 422) {
-        // No face in this frame — keep prompting and retrying cleanly
         clearOverlay();
         stageLabel.textContent = "Hold still — face not detected, retrying…";
         setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
@@ -567,9 +683,9 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
       const pct = Math.round((count / TOTAL_ENROLL_SAMPLES) * 100);
 
       drawFaceOverlay(
-        data.box,
-        data.frame_width,
-        data.frame_height,
+        det.box,
+        det.frame_width,
+        det.frame_height,
         `Captured ${count}/${TOTAL_ENROLL_SAMPLES}`
       );
       setSampleSlot(count, data.preview_b64);
@@ -920,7 +1036,12 @@ function grabAttendanceFrameUrl(targetWidth = 320, targetHeight = 240, quality =
 
 async function runAttendanceTick() {
   if (!attendanceCameraStream || !attendanceSessionToken || attendanceBusy) return;
-  const frameUrl = grabAttendanceFrameUrl();
+  const det = await detectFaceInBrowser(videoEl);
+  if (!det || !det.detected || !det.box) {
+    clearAttendanceOverlay();
+    return;
+  }
+  const frameUrl = cropFace100x100(videoEl, det.box, 0.8);
   if (!frameUrl) return;
 
   attendanceBusy = true;
@@ -929,6 +1050,9 @@ async function runAttendanceTick() {
       method: "POST",
       body: JSON.stringify({
         image: frameUrl,
+        box: det.box,
+        frame_width: det.frame_width,
+        frame_height: det.frame_height,
         session_token: attendanceSessionToken,
       }),
     });
@@ -1770,7 +1894,7 @@ async function loadMathLab() {
     const libs = model.libraries || {};
     const container = document.getElementById("lab-libraries");
     const items = [
-      { key: "opencv", label: "OpenCV (cv2)", role: "Haar Cascades, eye alignment & CLAHE" },
+      { key: "pillow", label: "Pillow (PIL)", role: "Grayscale conversion & LANCZOS resizing" },
       { key: "numpy", label: "NumPy", role: "Covariance matrix, eigh() & norms" },
       { key: "scikit_learn", label: "Scikit-Learn", role: "Math stack validation & utilities" },
     ];

@@ -40,7 +40,7 @@ const renderLibraries = (libraries = {}) => {
   if (!container) return;
 
   const entries = [
-    { key: "opencv", label: "OpenCV (cv2)" },
+    { key: "pillow", label: "Pillow (PIL)" },
     { key: "numpy", label: "NumPy" },
     { key: "scikit_learn", label: "Scikit-Learn (PCA)" },
   ];

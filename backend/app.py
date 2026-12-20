@@ -368,31 +368,10 @@ def api_enroll_validate():
     return jsonify({"ok": True, "roll_no": safe_roll, "name": name, "section": section.upper()})
 
 
-@app.post("/api/enroll/detect")
-@login_required_api
-def api_enroll_detect():
-    """Detect face in a live webcam frame using OpenCV Haar Cascades."""
-    data = request.get_json(silent=True) or {}
-    image = data.get("image")
-    if not image:
-        return jsonify({"error": "Missing webcam frame image."}), 400
-
-    try:
-        result = engine.detect_face(image)
-        return jsonify(result)
-    except ImportError as exc:
-        return jsonify({"error": f"OpenCV is not installed: {exc}"}), 503
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except Exception as exc:
-        print(f"[FRS] /api/enroll/detect error: {exc}", file=sys.stderr)
-        return jsonify({"error": f"Detection error: {exc}"}), 500
-
-
 @app.post("/api/enroll/sample")
 @login_required_api
 def api_enroll_sample():
-    """Detect, align, resize to 100x100 grayscale, normalize, and flatten one sample."""
+    """Convert browser-cropped face to grayscale 100x100, normalize, and flatten."""
     data = request.get_json(silent=True) or {}
     image = data.get("image")
     if not image:
@@ -402,7 +381,7 @@ def api_enroll_sample():
         processed = engine.preprocess_face_matrix(image)
         return jsonify(processed)
     except ImportError as exc:
-        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except ValueError as exc:
         return jsonify({"detected": False, "error": str(exc)}), 422
     except Exception as exc:
@@ -440,7 +419,7 @@ def api_enroll_complete():
     try:
         dataset_info = engine.save_student_samples(safe_roll, samples)
     except ImportError as exc:
-        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -714,9 +693,14 @@ def api_attendance_recognize():
         return jsonify({"error": "Missing webcam frame image."}), 400
 
     try:
-        rec_result = engine.recognize_faces(image)
+        rec_result = engine.recognize_faces(
+            image,
+            box=data.get("box"),
+            frame_width=data.get("frame_width"),
+            frame_height=data.get("frame_height"),
+        )
     except ImportError as exc:
-        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
@@ -834,7 +818,7 @@ def api_math_student_matrix(roll_no: str):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except ImportError as exc:
-        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except Exception as exc:
         return jsonify({"error": f"Could not load matrix: {exc}"}), 500
 
@@ -847,7 +831,7 @@ def api_math_eigenfaces():
         viz = engine.get_eigenfaces_visualization(top_n=6)
         return jsonify(viz)
     except ImportError as exc:
-        return jsonify({"error": f"NumPy/OpenCV not installed: {exc}"}), 503
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except Exception as exc:
         return jsonify({"error": f"Could not render eigenfaces: {exc}"}), 500
 
