@@ -15,8 +15,8 @@ body {
 /* Subtle mathematical graph-paper backdrop */
 .math-grid {
   background-image:
-    linear-gradient(to right, rgba(99, 102, 241, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(99, 102, 241, 0.08) 1px, transparent 1px);
+    linear-gradient(to right, rgba(79, 70, 229, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(79, 70, 229, 0.06) 1px, transparent 1px);
   background-size: 40px 40px;
 }
 
@@ -47,5 +47,123 @@ body {
 
 /* Clean custom range sliders for Math Lab Transformations Playground */
 input[type="range"].math-slider {
-  accent-color: #6366f1;
+  accent-color: #4f46e5;
+}
+
+/* ---------------------------------------------------------------------------
+   Light Academic Dashboard Surface (#dashboard-main)
+   --------------------------------------------------------------------------- */
+#dashboard-main .bg-slate-900\/70,
+#dashboard-main .bg-slate-900\/75,
+#dashboard-main .bg-slate-900\/60,
+#dashboard-main .bg-slate-900\/90 {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+}
+
+#dashboard-main .bg-slate-950\/80,
+#dashboard-main .bg-slate-950\/75,
+#dashboard-main .bg-slate-950\/70,
+#dashboard-main .bg-slate-950\/60,
+#dashboard-main .bg-slate-950\/50 {
+  background-color: #f8fafc !important;
+}
+
+#dashboard-main .bg-slate-950:not(.camera-stage) {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+#dashboard-main .bg-slate-900:not(.camera-icon-bg) {
+  background-color: #f8fafc !important;
+}
+
+#dashboard-main .border-slate-800,
+#dashboard-main .border-slate-800\/90,
+#dashboard-main .border-slate-800\/80,
+#dashboard-main .border-slate-800\/70,
+#dashboard-main .border-slate-700,
+#dashboard-main .border-slate-700\/80 {
+  border-color: #e2e8f0 !important;
+}
+
+#dashboard-main .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+#dashboard-main .text-white:not(.btn-primary-text) {
+  color: #0f172a !important;
+}
+
+#dashboard-main .text-slate-200 {
+  color: #1e293b !important;
+}
+
+#dashboard-main .text-slate-300 {
+  color: #334155 !important;
+}
+
+#dashboard-main .text-slate-400 {
+  color: #64748b !important;
+}
+
+#dashboard-main .text-slate-500 {
+  color: #64748b !important;
+}
+
+#dashboard-main .text-indigo-300 {
+  color: #4f46e5 !important;
+}
+
+#dashboard-main .text-sky-300,
+#dashboard-main .text-sky-400 {
+  color: #0284c7 !important;
+}
+
+#dashboard-main .text-emerald-300,
+#dashboard-main .text-emerald-400 {
+  color: #059669 !important;
+}
+
+#dashboard-main .text-emerald-200,
+#dashboard-main .text-emerald-200\/70 {
+  color: #065f46 !important;
+}
+
+#dashboard-main .text-rose-300,
+#dashboard-main .text-rose-400 {
+  color: #e11d48 !important;
+}
+
+#dashboard-main .text-rose-200\/80,
+#dashboard-main .text-rose-200\/70 {
+  color: #9f1239 !important;
+}
+
+#dashboard-main .text-amber-300 {
+  color: #b45309 !important;
+}
+
+#dashboard-main .text-amber-200\/70 {
+  color: #92400e !important;
+}
+
+#dashboard-main .bg-rose-950\/25 {
+  background-color: #fff1f2 !important;
+}
+
+#dashboard-main .bg-slate-800 {
+  background-color: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+#dashboard-main input,
+#dashboard-main select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+#dashboard-main input::placeholder {
+  color: #94a3b8 !important;
 }

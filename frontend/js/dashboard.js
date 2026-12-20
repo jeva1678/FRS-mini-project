@@ -26,9 +26,9 @@ const TAB_META = {
 };
 
 const ACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-indigo-600/20 px-3.5 py-2.5 text-left text-sm font-semibold text-indigo-200 ring-1 ring-indigo-500/40 transition";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-left text-sm font-semibold text-white shadow-sm shadow-indigo-950/30 transition";
 const INACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-400 transition hover:bg-slate-900 hover:text-white";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white";
 
 let lastReviewRecords = [];
 
@@ -54,12 +54,21 @@ function showToast(message, type = "success") {
   const container = document.getElementById("toast-container");
   if (!container) return;
 
+  const isError = type === "error";
   const toast = document.createElement("div");
-  toast.className =
-    type === "error"
-      ? "pointer-events-auto rounded-xl border border-rose-500/30 bg-slate-900 px-4 py-3 text-sm text-rose-300 shadow-xl"
-      : "pointer-events-auto rounded-xl border border-emerald-500/30 bg-slate-900 px-4 py-3 text-sm text-emerald-300 shadow-xl";
-  toast.textContent = message;
+  toast.className = isError
+    ? "pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose-200 bg-white px-4 py-3 text-sm font-medium text-rose-700 shadow-lg"
+    : "pointer-events-auto flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-700 shadow-lg";
+
+  const dot = document.createElement("span");
+  dot.className = isError
+    ? "h-2 w-2 shrink-0 rounded-full bg-rose-500"
+    : "h-2 w-2 shrink-0 rounded-full bg-emerald-500";
+  const text = document.createElement("span");
+  text.textContent = message;
+
+  toast.appendChild(dot);
+  toast.appendChild(text);
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 4000);
 }
@@ -467,6 +476,8 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
   sampleCounter.textContent = `0 / ${TOTAL_ENROLL_SAMPLES}`;
   stageLabel.textContent = "Capturing & preprocessing aligned face samples…";
   submitBtn.disabled = true;
+  document.getElementById("capture-enroll-spinner")?.classList.remove("hidden");
+  document.getElementById("capture-enroll-icon")?.classList.add("hidden");
   submitLabel.textContent = "Capturing Samples…";
   setHaarBadge("capturing", "Capturing 0 / 20");
 
@@ -579,6 +590,8 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
   } finally {
     isEnrolling = false;
     submitBtn.disabled = false;
+    document.getElementById("capture-enroll-spinner")?.classList.add("hidden");
+    document.getElementById("capture-enroll-icon")?.classList.remove("hidden");
     submitLabel.textContent = "Capture & Enroll";
     if (enrollCameraStream) startHaarDetectionLoop();
   }
@@ -924,6 +937,12 @@ async function startAttendanceSession() {
     return;
   }
 
+  const sessionSpinner = document.getElementById("start-session-spinner");
+  const sessionLabel = document.getElementById("start-session-label");
+  if (startSessionBtn) startSessionBtn.disabled = true;
+  sessionSpinner?.classList.remove("hidden");
+  if (sessionLabel) sessionLabel.textContent = "Starting…";
+
   try {
     const mode = livenessModeSelect?.value || "auto";
     const session = await apiFetch("/api/attendance/session/start", {
@@ -965,6 +984,12 @@ async function startAttendanceSession() {
       setAttendanceCameraBadge("error", "Permission Denied");
     }
     showToast(`Could not start session: ${err.message}`, "error");
+  } finally {
+    sessionSpinner?.classList.add("hidden");
+    if (sessionLabel) sessionLabel.textContent = "Start Attendance Session";
+    if (!attendanceSessionToken && startSessionBtn) {
+      startSessionBtn.disabled = false;
+    }
   }
 }
 
@@ -1727,8 +1752,11 @@ async function loadMathLab() {
 
 document.getElementById("retrain-pca-btn")?.addEventListener("click", async (event) => {
   const btn = event.currentTarget;
+  const spinner = document.getElementById("retrain-pca-spinner");
+  const label = document.getElementById("retrain-pca-label");
   btn.disabled = true;
-  btn.textContent = "Retraining…";
+  spinner?.classList.remove("hidden");
+  if (label) label.textContent = "Retraining…";
   try {
     const res = await apiFetch("/api/math/retrain", { method: "POST" });
     const m = res.model || {};
@@ -1742,7 +1770,8 @@ document.getElementById("retrain-pca-btn")?.addEventListener("click", async (eve
     showToast(err.message, "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Retrain PCA";
+    spinner?.classList.add("hidden");
+    if (label) label.textContent = "Retrain PCA";
   }
 });
 
