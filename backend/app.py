@@ -748,6 +748,8 @@ def api_attendance_recognize():
     data = request.get_json(silent=True) or {}
     image = data.get("image")
     session_token = data.get("session_token")
+    target_roll_no = str(data.get("target_roll_no", "")).strip().upper() or None
+    instant_mark = bool(data.get("instant_mark", False))
     if not image:
         return jsonify({"error": "Missing webcam frame image."}), 400
 
@@ -797,13 +799,21 @@ def api_attendance_recognize():
         face["name"] = student["name"]
         face["section"] = student.get("section", "")
 
+        if target_roll_no and str(student["roll_no"]).upper() != target_roll_no:
+            face["target_mismatch"] = True
+            face["expected_roll_no"] = target_roll_no
+            face["already_marked"] = False
+            face["marked_now"] = False
+            face["liveness_verified"] = False
+            continue
+
         already = is_marked_today(student["id"])
         face["already_marked"] = already
         face["marked_now"] = False
-        face["liveness_verified"] = bool(liveness_state["verified"])
+        face["liveness_verified"] = bool(instant_mark or liveness_state["verified"])
 
-        # Auto-mark Present only when THIS face passed liveness (primary face) and isn't already marked
-        if face is primary_face and liveness_state["verified"] and not already:
+        # Auto-mark Present when verified (instant match or liveness passed) and not already marked
+        if face is primary_face and (instant_mark or liveness_state["verified"]) and not already:
             try:
                 record = mark_attendance(
                     student_id=student["id"],

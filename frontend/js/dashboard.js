@@ -822,6 +822,7 @@ async function loadStudents() {
   const overrideSelect = document.getElementById("override-student-select");
   const labSelect = document.getElementById("lab-student-select");
   const enrollSelect = document.getElementById("enroll-student-select");
+  const attendanceTargetSelect = document.getElementById("attendance-target-student-select");
 
   try {
     const data = await apiFetch("/api/students");
@@ -839,6 +840,21 @@ async function loadStudents() {
 
     if (select) select.innerHTML = optionsHtml;
     if (overrideSelect) overrideSelect.innerHTML = optionsHtml;
+    if (attendanceTargetSelect) {
+      const prevTarget = attendanceTargetSelect.value;
+      attendanceTargetSelect.innerHTML =
+        `<option value="">Select enrolled student…</option>` +
+        students
+          .filter((s) => Number(s.sample_count || 0) > 0)
+          .map(
+            (s) =>
+              `<option value="${escapeHtml(s.roll_no)}">${escapeHtml(s.name)} (${escapeHtml(s.roll_no)})</option>`
+          )
+          .join("");
+      if (prevTarget && students.some((s) => s.roll_no === prevTarget)) {
+        attendanceTargetSelect.value = prevTarget;
+      }
+    }
     if (enrollSelect) {
       const prevEnroll = enrollSelect.value;
       enrollSelect.innerHTML =
@@ -1041,7 +1057,13 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
     let line1 = "Unknown Face";
     let line2 = `d=${face.distance} > ${face.threshold}`;
 
-    if (face.matched) {
+    if (face.target_mismatch) {
+      stroke = "#f59e0b"; // Amber (Wrong student for Single Student verification)
+      pillBg = "rgba(245, 158, 11, 0.94)";
+      pillText = "#451a03";
+      line1 = `Mismatch: ${face.name} (${face.roll_no})`;
+      line2 = `Expected ${face.expected_roll_no} · Not Marked`;
+    } else if (face.matched) {
       if (face.marked_now || face.already_marked) {
         stroke = "#34d399"; // Emerald (Marked / Present)
         pillBg = "rgba(16, 185, 129, 0.92)";
@@ -1097,8 +1119,40 @@ function grabAttendanceFrameUrl(targetWidth = 320, targetHeight = 240, quality =
   return attendanceCanvas.toDataURL("image/jpeg", quality);
 }
 
+let attendanceScanMode = "auto";
+const modeAutoBtn = document.getElementById("mode-auto-btn");
+const modeSingleBtn = document.getElementById("mode-single-btn");
+const singleStudentPicker = document.getElementById("single-student-picker");
+const attendanceTargetSelectEl = document.getElementById("attendance-target-student-select");
+
+function setAttendanceScanMode(mode) {
+  attendanceScanMode = mode === "single" ? "single" : "auto";
+  const isAuto = attendanceScanMode === "auto";
+  if (modeAutoBtn) {
+    modeAutoBtn.className = isAuto
+      ? "btn-primary-text rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
+  }
+  if (modeSingleBtn) {
+    modeSingleBtn.className = !isAuto
+      ? "btn-primary-text rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
+  }
+  singleStudentPicker?.classList.toggle("hidden", isAuto);
+}
+
+modeAutoBtn?.addEventListener("click", () => setAttendanceScanMode("auto"));
+modeSingleBtn?.addEventListener("click", () => setAttendanceScanMode("single"));
+
 async function runAttendanceTick() {
   if (!attendanceCameraStream || !attendanceSessionToken || attendanceBusy) return;
+  const targetRoll =
+    attendanceScanMode === "single" ? (attendanceTargetSelectEl?.value || "").trim().toUpperCase() : "";
+  if (attendanceScanMode === "single" && !targetRoll) {
+    clearAttendanceOverlay();
+    return;
+  }
+
   const det = await detectFaceInBrowser(videoEl);
   if (!det || !det.detected || !det.box) {
     clearAttendanceOverlay();
@@ -1107,17 +1161,22 @@ async function runAttendanceTick() {
   const frameUrl = cropFace100x100(videoEl, det.box, 0.8);
   if (!frameUrl) return;
 
+  const instantMark = (livenessModeSelect?.value || "instant") === "instant";
+  const payload = {
+    image: frameUrl,
+    box: det.box,
+    frame_width: det.frame_width,
+    frame_height: det.frame_height,
+    session_token: attendanceSessionToken,
+    instant_mark: instantMark,
+    ...(targetRoll ? { target_roll_no: targetRoll } : {}),
+  };
+
   attendanceBusy = true;
   try {
     let res = await apiFetch("/api/attendance/recognize", {
       method: "POST",
-      body: JSON.stringify({
-        image: frameUrl,
-        box: det.box,
-        frame_width: det.frame_width,
-        frame_height: det.frame_height,
-        session_token: attendanceSessionToken,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!attendanceCameraStream || !attendanceSessionToken) return;
 
@@ -1126,13 +1185,7 @@ async function runAttendanceTick() {
       if (synced && attendanceCameraStream && attendanceSessionToken) {
         res = await apiFetch("/api/attendance/recognize", {
           method: "POST",
-          body: JSON.stringify({
-            image: frameUrl,
-            box: det.box,
-            frame_width: det.frame_width,
-            frame_height: det.frame_height,
-            session_token: attendanceSessionToken,
-          }),
+          body: JSON.stringify(payload),
         });
       }
     }
@@ -1189,6 +1242,11 @@ async function startAttendanceSession() {
     return;
   }
 
+  if (attendanceScanMode === "single" && !(attendanceTargetSelectEl?.value || "").trim()) {
+    showToast("Please select a student from the dropdown first.", "error");
+    return;
+  }
+
   const sessionSpinner = document.getElementById("start-session-spinner");
   const sessionLabel = document.getElementById("start-session-label");
   if (startSessionBtn) startSessionBtn.disabled = true;
@@ -1196,13 +1254,16 @@ async function startAttendanceSession() {
   if (sessionLabel) sessionLabel.textContent = "Starting…";
 
   try {
-    const mode = livenessModeSelect?.value || "auto";
+    const mode = livenessModeSelect?.value || "instant";
     const session = await apiFetch("/api/attendance/session/start", {
       method: "POST",
       body: JSON.stringify({ liveness_mode: mode }),
     });
     if (!session.model_trained) {
-      showToast("No trained Eigenfaces model yet. Enroll at least one student first.", "error");
+      const synced = await syncModelToBackendIfNeeded();
+      if (!synced) {
+        showToast("No trained Eigenfaces model yet. Enroll at least one student first.", "error");
+      }
     }
 
     attendanceCameraStream = await navigator.mediaDevices.getUserMedia({

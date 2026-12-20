@@ -410,12 +410,12 @@
                   <div class="flex flex-wrap items-center gap-2">
                     <select
                       id="liveness-mode-select"
-                      aria-label="Anti-spoofing liveness mode"
+                      aria-label="Verification mode"
                       class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-500"
                     >
-                      <option value="auto">Liveness: Auto (Blink / Turn)</option>
-                      <option value="blink">Liveness: Blink Detection</option>
-                      <option value="turn">Liveness: Head-Turn Prompt</option>
+                      <option value="instant" selected>Instant Match (Auto-Mark)</option>
+                      <option value="auto">Liveness: Head-Turn Prompt</option>
+                      <option value="blink">Liveness: Steady Check</option>
                     </select>
                     <button
                       id="start-session-btn"
@@ -436,6 +436,38 @@
                     >
                       Stop
                     </button>
+                  </div>
+                </div>
+
+                <!-- Attendance Mode Toggle (Auto-Detect vs Select Single Student) -->
+                <div class="mb-4 space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                  <div class="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-100 p-1">
+                    <button
+                      id="mode-auto-btn"
+                      type="button"
+                      class="btn-primary-text rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+                    >
+                      Auto-Detect Enrolled Students
+                    </button>
+                    <button
+                      id="mode-single-btn"
+                      type="button"
+                      class="rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900"
+                    >
+                      Select Single Student
+                    </button>
+                  </div>
+
+                  <div id="single-student-picker" class="hidden">
+                    <label for="attendance-target-student-select" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Select Student to Verify
+                    </label>
+                    <select
+                      id="attendance-target-student-select"
+                      class="w-full rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                    >
+                      <option value="">Select enrolled student…</option>
+                    </select>
                   </div>
                 </div>
 
