@@ -149,16 +149,19 @@ class EigenfaceEngine:
         self._cached_mtime: float = 0.0
 
     def _resolve_cascade_file(self, filename: str) -> Path | None:
-        """Locate a Haar Cascade XML file across cv2.data and bundled fallbacks."""
+        """Locate a Haar Cascade XML file, prioritizing the bundled backend/ XML."""
         import cv2
 
-        candidates: list[Path] = []
+        bundled = Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), filename))
+        if bundled.is_file():
+            return bundled
+
+        candidates: list[Path] = [Path(__file__).resolve().parent / "cascades" / filename]
         haar_dir = getattr(getattr(cv2, "data", None), "haarcascades", None)
         if haar_dir:
             candidates.append(Path(haar_dir) / filename)
         cv2_dir = Path(cv2.__file__).resolve().parent
         candidates.append(cv2_dir / "data" / filename)
-        candidates.append(Path(__file__).resolve().parent / "cascades" / filename)
 
         for candidate in candidates:
             if candidate.is_file():
