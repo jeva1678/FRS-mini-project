@@ -1833,11 +1833,55 @@ document.getElementById("review-override-form")?.addEventListener("submit", asyn
   }
 });
 
+function csvCell(value) {
+  let text = value == null ? "" : String(value);
+  if (text && ["=", "+", "-", "@"].includes(text[0])) {
+    text = `'${text}`;
+  }
+  if (/[",\n\r]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
 document.getElementById("export-csv-btn")?.addEventListener("click", () => {
-  const params = buildReviewFilterParams();
-  const query = params.toString() ? `?${params.toString()}` : "";
-  window.location.href = `/api/attendance/export${query}`;
-  showToast("Downloading CSV attendance report…");
+  const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
+  if (records.length === 0) {
+    showToast("No attendance records to export for the current filter.", "error");
+    return;
+  }
+
+  const header = ["Date", "Time", "Roll No", "Student", "Section", "Confidence", "Status"];
+  const rows = records.map((r) => {
+    const conf = r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual";
+    return [
+      r.date || "",
+      r.time || "",
+      r.roll_no || "",
+      r.name || "",
+      r.section || "",
+      conf,
+      r.status || "",
+    ].map(csvCell).join(",");
+  });
+
+  const csvContent = [header.join(","), ...rows].join("\r\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+
+  const dateVal = document.getElementById("review-date")?.value || "";
+  const startVal = document.getElementById("review-start-date")?.value || "";
+  const endVal = document.getElementById("review-end-date")?.value || "";
+  const suffix = dateVal || (startVal || endVal ? `${startVal || "start"}_to_${endVal || "latest"}` : new Date().toISOString().slice(0, 10));
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `frs-attendance-report-${suffix}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Exported ${records.length} attendance record${records.length === 1 ? "" : "s"} to CSV.`);
 });
 
 // ---------------------------------------------------------------------------
