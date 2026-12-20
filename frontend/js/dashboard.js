@@ -1620,6 +1620,8 @@ function renderReviewSummary(summary) {
   }
 }
 
+let reviewSyncRetried = false;
+
 async function loadReviewAttendance() {
   const params = buildReviewFilterParams();
   const tbody = document.getElementById("review-table-body");
@@ -1627,10 +1629,25 @@ async function loadReviewAttendance() {
 
   try {
     const query = params.toString() ? `?${params.toString()}` : "";
-    const data = await apiFetch(`/api/attendance${query}`);
-    const records = data.records || [];
+    let data = await apiFetch(`/api/attendance${query}`);
+    let records = data.records || [];
+
+    if (records.length === 0 && !reviewSyncRetried && (loadSyncBundle()?.attendance?.length || 0) > 0) {
+      reviewSyncRetried = true;
+      const synced = await syncModelToBackendIfNeeded();
+      if (synced) {
+        data = await apiFetch(`/api/attendance${query}`);
+        records = data.records || [];
+      }
+    }
+    if (records.length > 0) {
+      reviewSyncRetried = false;
+    }
+
     lastReviewRecords = records;
-    countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
+    if (countLabel) {
+      countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
+    }
     renderReviewSummary(data.summary);
     if (!params.toString() && records.length > 0) {
       saveAttendanceToBundle(records);
@@ -1737,8 +1754,22 @@ document.getElementById("review-search")?.addEventListener("input", () => {
   reviewSearchTimer = setTimeout(loadReviewAttendance, 260);
 });
 
-document.getElementById("review-filter-btn")?.addEventListener("click", loadReviewAttendance);
+["review-date", "review-start-date", "review-end-date", "review-search"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      clearTimeout(reviewSearchTimer);
+      loadReviewAttendance();
+    }
+  });
+});
+
+document.getElementById("review-filter-btn")?.addEventListener("click", () => {
+  clearTimeout(reviewSearchTimer);
+  loadReviewAttendance();
+});
 document.getElementById("review-clear-btn")?.addEventListener("click", () => {
+  clearTimeout(reviewSearchTimer);
   document.getElementById("review-date").value = "";
   document.getElementById("review-start-date").value = "";
   document.getElementById("review-end-date").value = "";
