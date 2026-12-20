@@ -462,10 +462,69 @@ def api_enroll_complete():
                 "student": student,
                 "dataset": dataset_info,
                 "model": model_info,
+                "sync_bundle": {
+                    "students": get_students(),
+                    "dataset": engine.export_dataset_samples(),
+                    "model_b64": engine.export_model_b64(),
+                },
             }
         ),
         201,
     )
+
+
+@app.post("/api/sync-model")
+@login_required_api
+def api_sync_model():
+    """Restore /tmp SQLite students, dataset samples, and trained PCA model from browser cache."""
+    data = request.get_json(silent=True) or {}
+    students = data.get("students") or []
+    dataset = data.get("dataset") or {}
+    model_b64 = data.get("model_b64")
+
+    restored_students = 0
+    if isinstance(students, list):
+        for s in students:
+            if not isinstance(s, dict):
+                continue
+            roll_raw = str(s.get("roll_no", "")).strip()
+            name = str(s.get("name", "")).strip()
+            if not roll_raw or not name:
+                continue
+            try:
+                safe_roll = sanitize_roll_no(roll_raw)
+            except ValueError:
+                continue
+            existing = get_student_by_roll(safe_roll)
+            sample_count = int(s.get("sample_count") or 0)
+            if existing is None:
+                try:
+                    add_student(
+                        roll_no=safe_roll,
+                        name=name,
+                        section=str(s.get("section", "")).strip().upper(),
+                        department=str(s.get("department", "Mathematics")).strip() or "Mathematics",
+                        semester=str(s.get("semester", "")).strip(),
+                        sample_count=sample_count,
+                    )
+                    restored_students += 1
+                except ValueError:
+                    pass
+            elif int(existing.get("sample_count") or 0) < sample_count:
+                update_student_sample_count(existing["id"], sample_count)
+
+    try:
+        model_status = engine.import_sync_bundle(model_b64=model_b64, dataset=dataset)
+        return jsonify(
+            {
+                "ok": True,
+                "restored_students": restored_students,
+                "model": model_status,
+                "students": get_students(),
+            }
+        )
+    except Exception as exc:
+        return jsonify({"error": f"Model sync failed: {exc}"}), 500
 
 
 @app.post("/api/math/retrain")

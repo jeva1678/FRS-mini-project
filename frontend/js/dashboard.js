@@ -152,13 +152,67 @@ function activateTab(tabKey) {
   if (key !== "enroll") stopEnrollCamera();
   if (key !== "attendance") stopAttendanceCamera();
 
-  if (key === "enroll") {
+const SYNC_STORAGE_KEY = "frs_sync_bundle_v1";
+let syncInFlight = null;
+
+function saveSyncBundle(bundle) {
+  if (!bundle) return;
+  try {
+    localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(bundle));
+  } catch (err) {
+    // Fallback without raw dataset images if localStorage quota is tight
+    try {
+      localStorage.setItem(
+        SYNC_STORAGE_KEY,
+        JSON.stringify({
+          students: bundle.students || [],
+          model_b64: bundle.model_b64 || null,
+        })
+      );
+    } catch (_) {}
+  }
+}
+
+function loadSyncBundle() {
+  try {
+    const raw = localStorage.getItem(SYNC_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function syncModelToBackendIfNeeded() {
+  const bundle = loadSyncBundle();
+  if (!bundle || (!bundle.model_b64 && !bundle.dataset)) return false;
+  if (syncInFlight) return syncInFlight;
+
+  syncInFlight = (async () => {
+    try {
+      const res = await apiFetch("/api/sync-model", {
+        method: "POST",
+        body: JSON.stringify(bundle),
+      });
+      return Boolean(res?.model?.trained);
+    } catch (_) {
+      return false;
+    } finally {
+      syncInFlight = null;
+    }
+  })();
+
+  return syncInFlight;
+}
+
+if (key === "enroll") {
     initFilmstrip();
     loadStudents();
   }
   if (key === "attendance") {
-    loadStudents();
-    loadTodayAttendance();
+    syncModelToBackendIfNeeded().finally(() => {
+      loadStudents();
+      loadTodayAttendance();
+    });
   }
   if (key === "review") {
     loadStudents();
@@ -169,8 +223,10 @@ function activateTab(tabKey) {
     loadReviewAttendance();
   }
   if (key === "math-lab") {
-    loadStudents().then(() => autoSelectFirstLabStudent());
-    loadMathLab();
+    syncModelToBackendIfNeeded().finally(() => {
+      loadStudents().then(() => autoSelectFirstLabStudent());
+      loadMathLab();
+    });
   }
 }
 
@@ -731,6 +787,10 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
     `;
     resultCard.classList.remove("hidden");
 
+    if (enrolled.sync_bundle) {
+      saveSyncBundle(enrolled.sync_bundle);
+    }
+
     showToast(`Enrolled ${enrolled.student.name} & retrained Eigenfaces model.`);
     await loadStudents();
     if (enrollSelect) enrollSelect.value = enrolled.student.roll_no;
@@ -1046,7 +1106,7 @@ async function runAttendanceTick() {
 
   attendanceBusy = true;
   try {
-    const res = await apiFetch("/api/attendance/recognize", {
+    let res = await apiFetch("/api/attendance/recognize", {
       method: "POST",
       body: JSON.stringify({
         image: frameUrl,
@@ -1057,6 +1117,22 @@ async function runAttendanceTick() {
       }),
     });
     if (!attendanceCameraStream || !attendanceSessionToken) return;
+
+    if (!res.model_trained) {
+      const synced = await syncModelToBackendIfNeeded();
+      if (synced && attendanceCameraStream && attendanceSessionToken) {
+        res = await apiFetch("/api/attendance/recognize", {
+          method: "POST",
+          body: JSON.stringify({
+            image: frameUrl,
+            box: det.box,
+            frame_width: det.frame_width,
+            frame_height: det.frame_height,
+            session_token: attendanceSessionToken,
+          }),
+        });
+      }
+    }
 
     if (!res.model_trained) {
       clearAttendanceOverlay();

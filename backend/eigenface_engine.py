@@ -408,7 +408,7 @@ class EigenfaceEngine:
         eigvecs_L_sorted = eigvecs_L[:, order]
 
         total_variance = float(np.sum(eigvals_sorted)) or 1.0
-        max_k = max(1, min(self.n_components, n_samples - 1, n_features))
+        max_k = max(1, min(15, self.n_components, n_samples - 1, n_features))
 
         # Step 5: Map eigenvectors of L back to unit-length Eigenfaces of C: u_i = A^T v_i
         eigenfaces_list: list = []
@@ -472,6 +472,60 @@ class EigenfaceEngine:
             "top_eigenvalues": [round(float(v), 2) for v in selected_eigvals[:8]],
             "model_path": _display_path(self.model_path),
         }
+
+    def train_model(self) -> dict[str, Any]:
+        """Alias for retrain_from_dataset()."""
+        return self.retrain_from_dataset()
+
+    def export_model_b64(self) -> str | None:
+        """Return base64-encoded eigenface_model.pkl bytes for browser sync."""
+        if not self.model_path.exists():
+            return None
+        return base64.b64encode(self.model_path.read_bytes()).decode("ascii")
+
+    def export_dataset_samples(self) -> dict[str, list[str]]:
+        """Return {roll_no: [data_url, ...]} for all stored PNG face samples."""
+        out: dict[str, list[str]] = {}
+        if not DATASET_DIR.exists():
+            return out
+        for student_dir in sorted(p for p in DATASET_DIR.iterdir() if p.is_dir()):
+            imgs = sorted(student_dir.glob("sample_*.png"))
+            if not imgs:
+                continue
+            out[student_dir.name] = [
+                "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+                for p in imgs
+            ]
+        return out
+
+    def import_sync_bundle(
+        self,
+        model_b64: str | None = None,
+        dataset: dict[str, list[str]] | None = None,
+    ) -> dict[str, Any]:
+        """Restore /tmp dataset images and/or eigenface_model.pkl from browser cache."""
+        if isinstance(dataset, dict):
+            for roll_no, urls in dataset.items():
+                if not isinstance(urls, list) or not urls:
+                    continue
+                try:
+                    student_dir = resolve_student_dir(str(roll_no))
+                except ValueError:
+                    continue
+                if not student_dir.exists() or not any(student_dir.glob("sample_*.png")):
+                    self.save_student_samples(str(roll_no), urls)
+
+        if model_b64 and isinstance(model_b64, str):
+            MODELS_DIR.mkdir(parents=True, exist_ok=True)
+            raw = base64.b64decode(model_b64)
+            self.model_path.write_bytes(raw)
+            self._cached_model = None
+            self._cached_mtime = 0.0
+            self._load_model()
+        elif isinstance(dataset, dict) and dataset:
+            self.retrain_from_dataset()
+
+        return self.status()
 
     def get_student_matrix_data(self, roll_no: str) -> dict[str, Any]:
         """Load a student's first 100x100 face matrix for the Math Lab Matrix View."""
