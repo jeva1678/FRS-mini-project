@@ -84,18 +84,6 @@ async function loadSystemStatus() {
     const model = data.model || {};
 
     renderServerPill(true);
-    if (data.authenticated) {
-      const navAuth = document.getElementById("nav-auth-btn");
-      const heroAuth = document.getElementById("hero-auth-btn");
-      if (navAuth) {
-        navAuth.href = "/dashboard";
-        navAuth.textContent = "Open Dashboard";
-      }
-      if (heroAuth) {
-        heroAuth.href = "/dashboard";
-        heroAuth.firstChild.textContent = "Open Teacher Dashboard ";
-      }
-    }
     setText("stat-students", db.students_count ?? 0);
     setText("stat-today", db.today_attendance_count ?? 0);
     setText("stat-images", model.dataset_images ?? 0);
