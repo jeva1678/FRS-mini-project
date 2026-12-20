@@ -95,6 +95,16 @@ def serve_js(filename: str):
     return send_from_directory(FRONTEND_DIR / "js", filename)
 
 
+@app.get("/static/<path:filename>")
+def serve_static_asset(filename: str):
+    """Serve static assets from frontend/static or root static/ directory."""
+    for base in (FRONTEND_DIR / "static", PROJECT_ROOT / "static"):
+        candidate = (base / filename).resolve()
+        if base.resolve() in candidate.parents and candidate.is_file():
+            return send_from_directory(base, filename)
+    return jsonify({"error": "Static asset not found."}), 404
+
+
 # ---------------------------------------------------------------------------
 # Public Pages
 # ---------------------------------------------------------------------------

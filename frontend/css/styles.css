@@ -50,6 +50,17 @@ input[type="range"].math-slider {
   accent-color: #4f46e5;
 }
 
+/* Custom FRS brand logo hover animation (gentle scale + indigo-cyan glow) */
+.frs-logo-wrap {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+
+.frs-logo-wrap:hover,
+a:hover > .frs-logo-wrap {
+  transform: scale(1.06);
+  box-shadow: 0 0 18px rgba(79, 70, 229, 0.42), 0 0 28px rgba(6, 182, 212, 0.28);
+}
+
 /* ---------------------------------------------------------------------------
    Light Academic Dashboard Surface (#dashboard-main)
    --------------------------------------------------------------------------- */
