@@ -1,14 +1,14 @@
 /**
- * FRS — Interactive 2D Mathematical Matrix / Coordinate Grid
+ * FRS — Geometric Diagonal Diamond / Triangular Mesh Background
  *
  * Calm Resting State:
- *   36px coordinate lines (rgba(148, 163, 184, 0.16)) & intersection dots,
- *   zero animation frames when idle.
+ *   Faint ~44px diagonal diamond/triangular vector mesh (rgba(148, 163, 184, 0.14))
+ *   with subtle vertex dots, zero animation frames when idle.
  *
- * Subtle Pointer / Touch Reaction:
- *   Smoothly darkens lines & intersection dots within a ~140px radius around
- *   the cursor/touch to slate/indigo (rgba(49, 46, 129, 0.5)), fading out
- *   smoothly over ~400ms after the pointer moves past or leaves.
+ * Deep Blue Cursor & Touch Highlight:
+ *   Smoothly transitions lines & vertex dots within a ~150px radius into
+ *   rich deep blue (#1e3a8a / rgba(30, 58, 138, 0.75)) on mousemove/touch,
+ *   gently fading back to normal over ~450ms.
  */
 (function () {
   if (typeof window === "undefined") return;
@@ -32,15 +32,15 @@
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const SPACING = 36;
-  const RADIUS = 140;
+  const SPACING = 44;
+  const HALF = SPACING / 2;
+  const RADIUS = 150;
   const TRAIL_MAX = 16;
 
   let width = window.innerWidth;
   let height = window.innerHeight;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-  // Trail of recent pointer positions: { x, y, alpha }
   const trail = [];
   let pointerActive = false;
   let pointerX = -9999;
@@ -54,7 +54,7 @@
     height = window.innerHeight;
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
-    drawFrame(performance.now(), true);
+    drawFrame(true);
   }
 
   function addTrailPoint(x, y) {
@@ -107,26 +107,52 @@
   window.addEventListener("touchend", clearPointer, { passive: true });
   window.addEventListener("touchcancel", clearPointer, { passive: true });
 
-  function drawBaseGrid() {
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+  function strokeMeshInBounds(minX, maxX, minY, maxY, strokeStyle, dotStyle, dotSize) {
+    ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 0; x <= width; x += SPACING) {
-      const px = x + 0.5;
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, height);
+
+    // Diagonal lines (+45 deg): y - x = k * SPACING
+    const kMin1 = Math.floor((minY - maxX) / SPACING);
+    const kMax1 = Math.ceil((maxY - minX) / SPACING);
+    for (let k = kMin1; k <= kMax1; k += 1) {
+      const offset = k * SPACING;
+      ctx.moveTo(minX, minX + offset);
+      ctx.lineTo(maxX, maxX + offset);
     }
-    for (let y = 0; y <= height; y += SPACING) {
+
+    // Diagonal lines (-45 deg): y + x = k * SPACING
+    const kMin2 = Math.floor((minY + minX) / SPACING);
+    const kMax2 = Math.ceil((maxY + maxX) / SPACING);
+    for (let k = kMin2; k <= kMax2; k += 1) {
+      const offset = k * SPACING;
+      ctx.moveTo(minX, offset - minX);
+      ctx.lineTo(maxX, offset - maxX);
+    }
+
+    // Horizontal lines forming triangular/diamond lattice
+    const yStart = Math.floor(minY / SPACING) * SPACING;
+    for (let y = yStart; y <= maxY; y += SPACING) {
       const py = y + 0.5;
-      ctx.moveTo(0, py);
-      ctx.lineTo(width, py);
+      ctx.moveTo(minX, py);
+      ctx.lineTo(maxX, py);
     }
+
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
-    for (let x = 0; x <= width; x += SPACING) {
-      for (let y = 0; y <= height; y += SPACING) {
-        ctx.fillRect(x - 0.5, y - 0.5, 2, 2);
+    // Vertex dots at diamond/triangle intersections
+    ctx.fillStyle = dotStyle;
+    const halfOffset = dotSize / 2;
+    const rowStart = Math.floor(minY / HALF) * HALF;
+    const colStart = Math.floor(minX / HALF) * HALF;
+    for (let y = rowStart; y <= maxY; y += HALF) {
+      const rowIdx = Math.round(y / HALF);
+      const isEvenRow = (rowIdx & 1) === 0;
+      for (let x = colStart; x <= maxX; x += HALF) {
+        const colIdx = Math.round(x / HALF);
+        if (((colIdx & 1) === 0) === isEvenRow) {
+          ctx.fillRect(x - halfOffset, y - halfOffset, dotSize, dotSize);
+        }
       }
     }
   }
@@ -134,14 +160,14 @@
   function drawDarkenedRegion(cx, cy, alpha) {
     if (alpha <= 0.01) return;
 
-    const minX = Math.max(0, Math.floor((cx - RADIUS) / SPACING) * SPACING);
-    const maxX = Math.min(width, Math.ceil((cx + RADIUS) / SPACING) * SPACING);
-    const minY = Math.max(0, Math.floor((cy - RADIUS) / SPACING) * SPACING);
-    const maxY = Math.min(height, Math.ceil((cy + RADIUS) / SPACING) * SPACING);
+    const minX = Math.max(0, cx - RADIUS);
+    const maxX = Math.min(width, cx + RADIUS);
+    const minY = Math.max(0, cy - RADIUS);
+    const maxY = Math.min(height, cy + RADIUS);
 
     const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, RADIUS);
-    grad.addColorStop(0, `rgba(49, 46, 129, ${(0.5 * alpha).toFixed(3)})`);
-    grad.addColorStop(0.45, `rgba(30, 41, 59, ${(0.32 * alpha).toFixed(3)})`);
+    grad.addColorStop(0, `rgba(30, 58, 138, ${(0.75 * alpha).toFixed(3)})`);
+    grad.addColorStop(0.5, `rgba(30, 58, 138, ${(0.34 * alpha).toFixed(3)})`);
     grad.addColorStop(1, "rgba(148, 163, 184, 0)");
 
     ctx.save();
@@ -149,34 +175,23 @@
     ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2);
     ctx.clip();
 
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = minX; x <= maxX; x += SPACING) {
-      const px = x + 0.5;
-      ctx.moveTo(px, minY);
-      ctx.lineTo(px, maxY);
-    }
-    for (let y = minY; y <= maxY; y += SPACING) {
-      const py = y + 0.5;
-      ctx.moveTo(minX, py);
-      ctx.lineTo(maxX, py);
-    }
-    ctx.stroke();
-
-    ctx.fillStyle = grad;
-    for (let x = minX; x <= maxX; x += SPACING) {
-      for (let y = minY; y <= maxY; y += SPACING) {
-        ctx.fillRect(x - 1, y - 1, 2.5, 2.5);
-      }
-    }
+    strokeMeshInBounds(minX, maxX, minY, maxY, grad, grad, 2.5);
     ctx.restore();
   }
 
-  function drawFrame(now, staticOnly = false) {
+  function drawFrame(staticOnly = false) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    drawBaseGrid();
+
+    strokeMeshInBounds(
+      0,
+      width,
+      0,
+      height,
+      "rgba(148, 163, 184, 0.14)",
+      "rgba(148, 163, 184, 0.22)",
+      2
+    );
 
     if (staticOnly) return;
 
@@ -193,8 +208,8 @@
     const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
     lastTime = now;
 
-    // ~400ms smooth fade-out (e^(-0.40 / 0.085) ~= 0.009)
-    const decay = Math.exp(-dt / 0.085);
+    // ~450ms smooth fade-out (e^(-0.45 / 0.098) ~= 0.01)
+    const decay = Math.exp(-dt / 0.098);
 
     if (pointerActive && trail.length > 0) {
       const head = trail[trail.length - 1];
@@ -212,7 +227,7 @@
       }
     }
 
-    drawFrame(now, false);
+    drawFrame(false);
 
     if (trail.length > 0) {
       rafId = requestAnimationFrame(loop);
