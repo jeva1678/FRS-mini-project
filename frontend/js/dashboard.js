@@ -321,7 +321,7 @@ function activateTab(tabKey) {
       loadStudents();
       const overrideDate = document.getElementById("override-date");
       if (overrideDate && !overrideDate.value) {
-        overrideDate.value = new Date().toISOString().slice(0, 10);
+        overrideDate.value = getLocalDateStr();
       }
       loadReviewAttendance();
     });
@@ -1747,37 +1747,108 @@ function renderReviewSummary(summary) {
   }
 }
 
-let reviewSyncRetried = false;
+function filterAttendanceRecords(allRecords) {
+  const dateVal = (document.getElementById("review-date")?.value || "").trim();
+  const startVal = (document.getElementById("review-start-date")?.value || "").trim();
+  const endVal = (document.getElementById("review-end-date")?.value || "").trim();
+  const qVal = (document.getElementById("review-search")?.value || "").trim().toLowerCase();
+
+  return allRecords.filter((r) => {
+    const recDate = String(r.date || "").slice(0, 10);
+    if (dateVal) {
+      if (recDate !== dateVal) return false;
+    } else {
+      if (startVal && recDate < startVal) return false;
+      if (endVal && recDate > endVal) return false;
+    }
+    if (qVal) {
+      const hay = `${r.roll_no || r.roll_number || ""} ${r.name || ""} ${r.section || ""} ${r.department || ""}`.toLowerCase();
+      if (!hay.includes(qVal)) return false;
+    }
+    return true;
+  });
+}
+
+function computeLocalReviewSummary(allRecords, studentsList) {
+  const students = Array.isArray(studentsList) && studentsList.length > 0
+    ? studentsList
+    : (loadSyncBundle()?.students || []);
+  const today = getLocalDateStr();
+
+  const sessionDates = new Set();
+  const presentDatesByRoll = new Map();
+  let todayPresentCount = 0;
+
+  allRecords.forEach((r) => {
+    const recDate = String(r.date || "").slice(0, 10);
+    const roll = String(r.roll_no || r.roll_number || "").trim().toUpperCase();
+    const isPresent = String(r.status || "").toLowerCase() === "present";
+    if (recDate) sessionDates.add(recDate);
+    if (recDate === today && isPresent) {
+      todayPresentCount += 1;
+    }
+    if (roll && recDate && isPresent) {
+      if (!presentDatesByRoll.has(roll)) presentDatesByRoll.set(roll, new Set());
+      presentDatesByRoll.get(roll).add(recDate);
+    }
+  });
+
+  const totalStudents = students.length;
+  const totalSessionDays = sessionDates.size;
+  const todayPct = totalStudents > 0 ? Math.round((todayPresentCount / totalStudents) * 1000) / 10 : 0;
+
+  const below75Students = [];
+  if (totalSessionDays > 0) {
+    students.forEach((s) => {
+      const roll = String(s.roll_no || "").trim().toUpperCase();
+      const presentDays = presentDatesByRoll.get(roll)?.size || 0;
+      const pct = Math.round((presentDays / totalSessionDays) * 1000) / 10;
+      if (pct < 75) {
+        below75Students.push({
+          roll_no: s.roll_no,
+          name: s.name,
+          section: s.section || "",
+          present_days: presentDays,
+          total_days: totalSessionDays,
+          attendance_pct: pct,
+        });
+      }
+    });
+  }
+
+  return {
+    total_students: totalStudents,
+    today_present_count: todayPresentCount,
+    today_attendance_pct: todayPct,
+    total_session_days: totalSessionDays,
+    below_75_count: below75Students.length,
+    below_75_students: below75Students,
+  };
+}
 
 async function loadReviewAttendance() {
-  const params = buildReviewFilterParams();
   const tbody = document.getElementById("review-table-body");
   const countLabel = document.getElementById("review-count-label");
 
   try {
-    const query = params.toString() ? `?${params.toString()}` : "";
-    let data = await apiFetch(`/api/attendance${query}`);
-    let records = data.records || [];
+    const data = await apiFetch("/api/attendance");
+    const serverRecords = data.records || [];
+    const mergedRecords = serverRecords.length > 0
+      ? upsertLocalAttendanceRecords(serverRecords, false)
+      : loadLocalAttendanceRecords();
 
-    if (records.length === 0 && !reviewSyncRetried && (loadSyncBundle()?.attendance?.length || 0) > 0) {
-      reviewSyncRetried = true;
-      const synced = await syncModelToBackendIfNeeded();
-      if (synced) {
-        data = await apiFetch(`/api/attendance${query}`);
-        records = data.records || [];
-      }
-    }
-    if (records.length > 0) {
-      reviewSyncRetried = false;
+    if (mergedRecords.length > serverRecords.length) {
+      syncModelToBackendIfNeeded();
     }
 
+    const students = loadSyncBundle()?.students || [];
+    const summary = computeLocalReviewSummary(mergedRecords, students);
+    renderReviewSummary(summary);
+
+    const records = filterAttendanceRecords(mergedRecords);
     lastReviewRecords = records;
     if (countLabel) {
       countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
-    }
-    renderReviewSummary(data.summary);
-    if (!params.toString() && records.length > 0) {
-      saveAttendanceToBundle(records);
     }
 
     if (records.length === 0) {
@@ -1847,7 +1918,7 @@ async function loadReviewAttendance() {
             body: JSON.stringify({ status: nextStatus, roll_no: rollNo, date: recDate }),
           });
           showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
-          renderReviewSummary(res.summary);
+          if (res.record) upsertLocalAttendanceRecords([res.record], false);
           if (res.attendance) saveAttendanceToBundle(res.attendance);
           loadReviewAttendance();
         } catch (err) {
@@ -1932,7 +2003,7 @@ document.getElementById("review-override-form")?.addEventListener("submit", asyn
       }),
     });
     showToast(`Saved override: ${res.record.name} (${res.record.date}) → ${res.record.status}`);
-    renderReviewSummary(res.summary);
+    if (res.record) upsertLocalAttendanceRecords([res.record], false);
     if (res.attendance) saveAttendanceToBundle(res.attendance);
     loadReviewAttendance();
   } catch (err) {
