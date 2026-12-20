@@ -278,6 +278,7 @@ async function syncModelToBackendIfNeeded() {
 
 window.saveSyncBundle = saveSyncBundle;
 window.saveAttendanceToBundle = saveAttendanceToBundle;
+window.saveLocalAttendanceRecords = saveLocalAttendanceRecords;
 window.loadSyncBundle = loadSyncBundle;
 window.syncModelToBackendIfNeeded = syncModelToBackendIfNeeded;
 
@@ -369,6 +370,8 @@ function renderSidebarTeacherFromFirebase(user) {
   if (metaEl) metaEl.textContent = email || "@teacher";
 }
 
+let cloudLoadedOnce = false;
+
 function initFirebaseRouteProtection() {
   whenFrsAuthReady().then((frsAuth) => {
     frsAuth.onAuthChange(async (user) => {
@@ -378,6 +381,16 @@ function initFirebaseRouteProtection() {
       }
       renderSidebarTeacherFromFirebase(user);
       await frsAuth.syncBackendSession(user);
+
+      if (!cloudLoadedOnce) {
+        cloudLoadedOnce = true;
+        const cloudRes = await window.frsCloud?.loadAllFromCloud?.();
+        if (cloudRes && (cloudRes.studentsCount > 0 || cloudRes.attendanceCount > 0)) {
+          await loadStudents();
+          renderTodayAttendanceList(getTodayLocalAttendance());
+          await loadReviewData?.();
+        }
+      }
     });
   });
 }
@@ -942,6 +955,11 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
     if (enrolled.sync_bundle) {
       saveSyncBundle(enrolled.sync_bundle);
     }
+    window.frsCloud?.saveStudentToCloud?.({
+      ...enrolled.student,
+      samples:
+        enrolled.sync_bundle?.dataset?.[enrolled.student.roll_no] || collectedSamples,
+    });
 
     showToast(`Enrolled ${enrolled.student.name} & retrained Eigenfaces model.`);
     await loadStudents();
@@ -1164,6 +1182,7 @@ async function loadStudents() {
             model_b64: res?.sync_bundle?.model_b64 ?? null,
           });
           reconCache.clear();
+          window.frsCloud?.deleteStudentFromCloud?.(roll);
 
           showToast(`${name} (${roll}) deleted and PCA model updated.`);
           await loadStudents();
@@ -1711,6 +1730,7 @@ async function runAttendanceTick() {
           "marked"
         );
         speakAttendanceConfirmation(rec.name);
+        window.frsCloud?.saveAttendanceToCloud?.(rec);
       });
       if (res.summary) renderReviewSummary(res.summary);
       renderTodayAttendanceList(getTodayLocalAttendance());
@@ -1953,6 +1973,7 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
       if (!alreadyPresentToday) {
         speakAttendanceConfirmation(res.record.name);
       }
+      window.frsCloud?.saveAttendanceToCloud?.(res.record);
     }
     showToast("Attendance marked Present.");
     if (res.summary) renderReviewSummary(res.summary);
@@ -2208,7 +2229,10 @@ async function loadReviewAttendance() {
             body: JSON.stringify({ status: nextStatus, roll_no: rollNo, date: recDate }),
           });
           showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
-          if (res.record) upsertLocalAttendanceRecords([res.record], false);
+          if (res.record) {
+            upsertLocalAttendanceRecords([res.record], false);
+            window.frsCloud?.saveAttendanceToCloud?.(res.record);
+          }
           if (res.attendance) saveAttendanceToBundle(res.attendance);
           loadReviewAttendance();
         } catch (err) {
@@ -2293,7 +2317,10 @@ document.getElementById("review-override-form")?.addEventListener("submit", asyn
       }),
     });
     showToast(`Saved override: ${res.record.name} (${res.record.date}) → ${res.record.status}`);
-    if (res.record) upsertLocalAttendanceRecords([res.record], false);
+    if (res.record) {
+      upsertLocalAttendanceRecords([res.record], false);
+      window.frsCloud?.saveAttendanceToCloud?.(res.record);
+    }
     if (res.attendance) saveAttendanceToBundle(res.attendance);
     loadReviewAttendance();
   } catch (err) {
