@@ -39,6 +39,14 @@
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
+  // Interactive 3D magnetic warp is strictly enabled on the starting Landing Page (/).
+  // All other pages (Teacher Login, Teacher Dashboard, etc.) render a static light pattern
+  // with zero pointer/touch listeners and zero requestAnimationFrame loops.
+  const currentPath = window.location ? window.location.pathname : "";
+  const isLandingPage =
+    (currentPath === "/" || currentPath === "/index.html") &&
+    canvas.getAttribute("data-interactive") !== "false";
+
   // Honeycomb geometry (flat-top hexagons)
   const HEX_SIDE = 30;
   const SQRT3 = Math.sqrt(3);
@@ -215,6 +223,7 @@
   }
 
   function wakeLoop() {
+    if (!isLandingPage) return;
     if (rafId === null && !document.hidden) {
       lastTime = performance.now();
       rafId = requestAnimationFrame(loop);
@@ -222,6 +231,7 @@
   }
 
   function setPointer(x, y) {
+    if (!isLandingPage) return;
     pointerX = x;
     pointerY = y;
     pointerActive = true;
@@ -229,33 +239,36 @@
   }
 
   function clearPointer() {
+    if (!isLandingPage) return;
     pointerActive = false;
     wakeLoop();
   }
 
-  window.addEventListener("mousemove", (e) => setPointer(e.clientX, e.clientY), { passive: true });
-  window.addEventListener(
-    "touchstart",
-    (e) => {
-      if (e.touches && e.touches[0]) {
-        setPointer(e.touches[0].clientX, e.touches[0].clientY);
-      }
-    },
-    { passive: true }
-  );
-  window.addEventListener(
-    "touchmove",
-    (e) => {
-      if (e.touches && e.touches[0]) {
-        setPointer(e.touches[0].clientX, e.touches[0].clientY);
-      }
-    },
-    { passive: true }
-  );
-  window.addEventListener("touchend", clearPointer, { passive: true });
-  window.addEventListener("touchcancel", clearPointer, { passive: true });
-  window.addEventListener("blur", clearPointer, { passive: true });
-  document.addEventListener("mouseleave", clearPointer, { passive: true });
+  if (isLandingPage) {
+    window.addEventListener("mousemove", (e) => setPointer(e.clientX, e.clientY), { passive: true });
+    window.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches && e.touches[0]) {
+          setPointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      },
+      { passive: true }
+    );
+    window.addEventListener(
+      "touchmove",
+      (e) => {
+        if (e.touches && e.touches[0]) {
+          setPointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      },
+      { passive: true }
+    );
+    window.addEventListener("touchend", clearPointer, { passive: true });
+    window.addEventListener("touchcancel", clearPointer, { passive: true });
+    window.addEventListener("blur", clearPointer, { passive: true });
+    document.addEventListener("mouseleave", clearPointer, { passive: true });
+  }
 
   function colorForEnergy(e, baseAlpha, maxAlpha) {
     const t = e < 0 ? 0 : e > 1 ? 1 : e;
@@ -590,14 +603,16 @@
   }
 
   window.addEventListener("resize", resizeCanvas, { passive: true });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden && rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    } else if (!document.hidden && pointerActive) {
-      wakeLoop();
-    }
-  });
+  if (isLandingPage) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      } else if (!document.hidden && pointerActive) {
+        wakeLoop();
+      }
+    });
+  }
 
   resizeCanvas();
 })();
