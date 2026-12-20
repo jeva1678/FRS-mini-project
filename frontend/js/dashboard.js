@@ -2327,6 +2327,38 @@ function applyLinearTransformations() {
   }
 }
 
+async function loadMatrixFromLocalCache(rollNo) {
+  const bundle = loadSyncBundle();
+  const upper = String(rollNo || "").trim().toUpperCase();
+  const samples = bundle?.dataset?.[upper];
+  if (!Array.isArray(samples) || samples.length === 0) return null;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const off = document.createElement("canvas");
+      off.width = 100;
+      off.height = 100;
+      const ctx = off.getContext("2d");
+      ctx.drawImage(img, 0, 0, 100, 100);
+      const { data } = ctx.getImageData(0, 0, 100, 100);
+      const mat = [];
+      for (let y = 0; y < 100; y += 1) {
+        const row = [];
+        for (let x = 0; x < 100; x += 1) {
+          const i = (y * 100 + x) * 4;
+          const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+          row.push(lum);
+        }
+        mat.push(row);
+      }
+      resolve(mat);
+    };
+    img.onerror = () => resolve(null);
+    img.src = samples[0];
+  });
+}
+
 async function loadStudentMatrix(rollNo) {
   const emptyEl = document.getElementById("lab-matrix-empty");
   const contentEl = document.getElementById("lab-matrix-content");
@@ -2338,8 +2370,23 @@ async function loadStudentMatrix(rollNo) {
   }
 
   try {
-    const data = await apiFetch(`/api/math/student-matrix/${encodeURIComponent(rollNo)}`);
-    labSourceMatrix = data.matrix_100x100;
+    await window.syncModelToBackendIfNeeded?.();
+    let data = null;
+    try {
+      data = await apiFetch(`/api/math/student-matrix/${encodeURIComponent(rollNo)}`);
+    } catch (_) {
+      data = null;
+    }
+
+    let matrix = data?.pixels_100x100 || data?.matrix_100x100 || null;
+    if (!matrix) {
+      matrix = await loadMatrixFromLocalCache(rollNo);
+    }
+    if (!matrix) {
+      throw new Error(`No face samples found for ${rollNo}.`);
+    }
+
+    labSourceMatrix = matrix;
     emptyEl?.classList.add("hidden");
     contentEl?.classList.remove("hidden");
 
