@@ -181,6 +181,21 @@
         <!-- SIGN UP NEW TEACHER FORM -->
         <form id="register-form" class="hidden space-y-4" novalidate>
           <div>
+            <label for="reg-name" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Full Name
+            </label>
+            <input
+              id="reg-name"
+              name="name"
+              type="text"
+              autocomplete="name"
+              required
+              placeholder="e.g. Dr. Priya Sharma"
+              class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+            />
+          </div>
+
+          <div>
             <label for="reg-email" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Email Address
             </label>
@@ -251,7 +266,7 @@
             type="submit"
             class="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span>Create Teacher Account</span>
+            <span>Request Teacher Access</span>
           </button>
         </form>
       </section>

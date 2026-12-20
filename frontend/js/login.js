@@ -124,12 +124,18 @@ function formatFirebaseAuthError(err) {
   }
 }
 
-// Redirect automatically if already signed in with Firebase
+// Redirect automatically if already signed in AND approved by admin
 whenFrsAuthReady().then((frsAuth) => {
   frsAuth.onAuthChange(async (user) => {
     if (user && !isSubmittingAuth) {
-      await frsAuth.syncBackendSession(user);
-      window.location.replace(getNextParam());
+      const status = await frsAuth.checkTeacherAccess(user.email);
+      if (status === "approved") {
+        await frsAuth.syncBackendSession(user);
+        window.location.replace(getNextParam());
+      } else {
+        await frsAuth.logout();
+        showAlert("Access denied: Your email has not been approved by the administrator yet.");
+      }
     }
   });
 });
@@ -167,16 +173,21 @@ loginForm?.addEventListener("submit", async (event) => {
   }
 });
 
-// Sign Up submit (Firebase Email/Password)
+// Sign Up / Request Access submit (Firebase Email/Password + pending approval)
 registerForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearAlert();
 
   const submitBtn = document.getElementById("register-submit");
+  const fullName = (document.getElementById("reg-name")?.value || "").trim();
   const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-password").value;
   const confirm = document.getElementById("reg-confirm").value;
 
+  if (fullName.length < 2) {
+    showAlert("Please enter your full name (at least 2 characters).");
+    return;
+  }
   if (!email || !email.includes("@")) {
     showAlert("Please enter a valid email address.");
     return;
@@ -192,18 +203,21 @@ registerForm?.addEventListener("submit", async (event) => {
 
   submitBtn.disabled = true;
   const originalLabel = submitBtn.innerHTML;
-  submitBtn.textContent = "Creating account…";
+  submitBtn.textContent = "Submitting request…";
   isSubmittingAuth = true;
 
   try {
     const frsAuth = await whenFrsAuthReady();
-    await frsAuth.signupWithEmail(email, password);
-    showAlert("Account created! Redirecting to dashboard…", "success");
-    window.location.replace("/dashboard");
+    await frsAuth.signupWithEmail(email, password, fullName);
+    registerForm.reset();
+    showAlert(
+      "Access requested. Your email must be verified by the administrator before you can sign in.",
+      "success"
+    );
   } catch (err) {
-    isSubmittingAuth = false;
     showAlert(formatFirebaseAuthError(err));
   } finally {
+    isSubmittingAuth = false;
     submitBtn.disabled = false;
     submitBtn.innerHTML = originalLabel;
   }

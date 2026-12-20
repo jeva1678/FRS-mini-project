@@ -15,9 +15,11 @@ import {
   getFirestore,
   collection,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   getDocs,
+  serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -33,6 +35,16 @@ const firebaseConfig = {
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+const ADMIN_EMAIL = "jevahn27@gmail.com";
+
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function isAdminEmail(email) {
+  return normalizeEmail(email) === ADMIN_EMAIL.toLowerCase();
+}
 
 async function syncBackendSession(user) {
   if (!user) return false;
@@ -55,19 +67,83 @@ async function syncBackendSession(user) {
   }
 }
 
+async function checkTeacherAccessImpl(email) {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return "none";
+  if (isAdminEmail(normalized)) return "approved";
+
+  try {
+    const snap = await getDoc(doc(db, "teacher_access", normalized));
+    if (!snap.exists()) return "none";
+    const status = String(snap.data()?.status || "").toLowerCase();
+    if (status === "approved" || status === "pending" || status === "rejected") {
+      return status;
+    }
+    return "none";
+  } catch (err) {
+    console.warn("Firestore checkTeacherAccess failed:", err);
+    return "none";
+  }
+}
+
+async function requestTeacherAccessImpl(email, name = "") {
+  const normalized = normalizeEmail(email);
+  if (!normalized) {
+    throw new Error("A valid email address is required to request access.");
+  }
+  const displayName = String(name || "").trim() || normalized.split("@")[0];
+  await setDoc(
+    doc(db, "teacher_access", normalized),
+    {
+      email: normalized,
+      name: displayName,
+      status: "pending",
+      requestedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return "pending";
+}
+
 window.frsAuth = {
   app,
   auth,
   syncBackendSession,
   async loginWithEmail(email, password) {
     const cred = await signInWithEmailAndPassword(auth, email, password);
+    const accessStatus = await checkTeacherAccessImpl(cred.user.email);
+    if (accessStatus !== "approved") {
+      await signOut(auth);
+      try {
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          credentials: "same-origin",
+        });
+      } catch (_) {}
+      const deniedErr = new Error(
+        "Access denied: Your email has not been approved by the administrator yet."
+      );
+      deniedErr.code = "frs/access-denied";
+      deniedErr.accessStatus = accessStatus;
+      throw deniedErr;
+    }
     await syncBackendSession(cred.user);
     return cred.user;
   },
-  async signupWithEmail(email, password) {
+  async signupWithEmail(email, password, name = "") {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await syncBackendSession(cred.user);
-    return cred.user;
+    await requestTeacherAccessImpl(cred.user.email || email, name);
+    await signOut(auth);
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch (_) {}
+    return {
+      email: cred.user.email || normalizeEmail(email),
+      status: "pending",
+    };
   },
   async logout() {
     await signOut(auth);
@@ -80,6 +156,50 @@ window.frsAuth = {
   },
   onAuthChange(callback) {
     return onAuthStateChanged(auth, callback);
+  },
+  ADMIN_EMAIL,
+  isAdminEmail,
+  checkTeacherAccess: checkTeacherAccessImpl,
+  requestTeacherAccess: requestTeacherAccessImpl,
+  async getAllAccessRequests() {
+    try {
+      const snap = await getDocs(collection(db, "teacher_access"));
+      const requests = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        requests.push({
+          email: normalizeEmail(d.email || docSnap.id),
+          name: d.name || "",
+          status: String(d.status || "pending").toLowerCase(),
+          requestedAt: d.requestedAt || null,
+          updatedAt: d.updatedAt || null,
+        });
+      });
+      return requests;
+    } catch (err) {
+      console.warn("Firestore getAllAccessRequests failed:", err);
+      return [];
+    }
+  },
+  async setTeacherAccessStatus(email, status) {
+    const normalized = normalizeEmail(email);
+    const nextStatus = String(status || "").trim().toLowerCase();
+    if (!normalized) {
+      throw new Error("Email is required.");
+    }
+    if (nextStatus !== "approved" && nextStatus !== "rejected") {
+      throw new Error("Status must be 'approved' or 'rejected'.");
+    }
+    await setDoc(
+      doc(db, "teacher_access", normalized),
+      {
+        email: normalized,
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return nextStatus;
   },
 };
 

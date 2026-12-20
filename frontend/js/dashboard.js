@@ -365,9 +365,14 @@ function renderSidebarTeacherFromFirebase(user) {
   const avatarEl = document.getElementById("teacher-avatar");
   const nameEl = document.getElementById("teacher-name");
   const metaEl = document.getElementById("teacher-meta");
+  const adminWrap = document.getElementById("admin-manage-access-wrap");
   if (avatarEl) avatarEl.textContent = initials || "T";
   if (nameEl) nameEl.textContent = displayName;
   if (metaEl) metaEl.textContent = email || "@teacher";
+  if (adminWrap) {
+    const isAdmin = Boolean(window.frsAuth?.isAdminEmail?.(email));
+    adminWrap.classList.toggle("hidden", !isAdmin);
+  }
 }
 
 let cloudLoadedOnce = false;
@@ -379,6 +384,14 @@ function initFirebaseRouteProtection() {
         window.location.replace("/login");
         return;
       }
+
+      const accessStatus = await frsAuth.checkTeacherAccess(user.email);
+      if (accessStatus !== "approved") {
+        await frsAuth.logout();
+        window.location.replace("/login");
+        return;
+      }
+
       renderSidebarTeacherFromFirebase(user);
       await frsAuth.syncBackendSession(user);
 
@@ -427,6 +440,149 @@ document.getElementById("logout-btn")?.addEventListener("click", async () => {
     } catch (_) {}
   } finally {
     window.location.href = "/login";
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Admin-Only Manage Teacher Access Modal
+// ---------------------------------------------------------------------------
+
+async function loadAccessRequestsModal() {
+  const listEl = document.getElementById("access-requests-list");
+  if (!listEl) return;
+
+  listEl.innerHTML = `<p class="py-6 text-center text-xs text-slate-400">Loading access requests…</p>`;
+  try {
+    const frsAuth = await whenFrsAuthReady();
+    const requests = await frsAuth.getAllAccessRequests();
+    const order = { pending: 0, approved: 1, rejected: 2 };
+    requests.sort((a, b) => {
+      const rankDiff = (order[a.status] ?? 3) - (order[b.status] ?? 3);
+      return rankDiff !== 0 ? rankDiff : a.email.localeCompare(b.email);
+    });
+
+    if (requests.length === 0) {
+      listEl.innerHTML = `<p class="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-400">No teacher access requests yet. Use Pre-Approve Email above to add a teacher.</p>`;
+      return;
+    }
+
+    listEl.innerHTML = requests
+      .map((req) => {
+        const status = req.status || "pending";
+        const badge =
+          status === "approved"
+            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/30">Approved</span>`
+            : status === "rejected"
+              ? `<span class="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-rose-300 ring-1 ring-rose-500/30">Rejected</span>`
+              : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="truncate font-mono-math text-xs font-semibold text-white">${escapeHtml(req.email)}</p>
+                ${badge}
+              </div>
+              ${req.name ? `<p class="mt-0.5 truncate text-[11px] text-slate-400">${escapeHtml(req.name)}</p>` : ""}
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                data-access-approve="${escapeHtml(req.email)}"
+                class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                data-access-revoke="${escapeHtml(req.email)}"
+                class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+              >
+                Revoke
+              </button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll("[data-access-approve]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const targetEmail = btn.getAttribute("data-access-approve");
+        btn.disabled = true;
+        try {
+          await frsAuth.setTeacherAccessStatus(targetEmail, "approved");
+          showToast(`Approved access for ${targetEmail}.`);
+          await loadAccessRequestsModal();
+        } catch (err) {
+          showToast(err.message || "Could not approve teacher.", "error");
+          btn.disabled = false;
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-access-revoke]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const targetEmail = btn.getAttribute("data-access-revoke");
+        btn.disabled = true;
+        try {
+          await frsAuth.setTeacherAccessStatus(targetEmail, "rejected");
+          showToast(`Revoked access for ${targetEmail}.`);
+          await loadAccessRequestsModal();
+        } catch (err) {
+          showToast(err.message || "Could not revoke teacher.", "error");
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    listEl.innerHTML = `<p class="py-6 text-center text-xs text-rose-300">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function openManageAccessModal() {
+  const modal = document.getElementById("manage-access-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  loadAccessRequestsModal();
+}
+
+function closeManageAccessModal() {
+  const modal = document.getElementById("manage-access-modal");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+document.getElementById("open-manage-access-btn")?.addEventListener("click", openManageAccessModal);
+document.getElementById("close-manage-access-btn")?.addEventListener("click", closeManageAccessModal);
+document.getElementById("manage-access-modal")?.addEventListener("click", (event) => {
+  if (event.target?.id === "manage-access-modal") {
+    closeManageAccessModal();
+  }
+});
+
+document.getElementById("preapprove-email-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("preapprove-email-input");
+  const btn = document.getElementById("preapprove-email-btn");
+  const email = (input?.value || "").trim().toLowerCase();
+  if (!email || !email.includes("@")) {
+    showToast("Please enter a valid email address.", "error");
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const frsAuth = await whenFrsAuthReady();
+    await frsAuth.setTeacherAccessStatus(email, "approved");
+    if (input) input.value = "";
+    showToast(`Pre-approved ${email}.`);
+    await loadAccessRequestsModal();
+  } catch (err) {
+    showToast(err.message || "Could not pre-approve email.", "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
