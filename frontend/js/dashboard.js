@@ -127,31 +127,6 @@ document.getElementById("open-sidebar-btn")?.addEventListener("click", () => {
 document.getElementById("close-sidebar-btn")?.addEventListener("click", closeSidebar);
 backdrop?.addEventListener("click", closeSidebar);
 
-function activateTab(tabKey) {
-  const key = TAB_META[tabKey] ? tabKey : "enroll";
-  const meta = TAB_META[key];
-
-  document.getElementById("page-heading").textContent = meta.title;
-  document.getElementById("page-subheading").textContent = meta.subtitle;
-
-  document.querySelectorAll(".sidebar-tab").forEach((btn) => {
-    const isActive = btn.dataset.tab === key;
-    btn.className = isActive ? ACTIVE_NAV_CLASS : INACTIVE_NAV_CLASS;
-  });
-
-  document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.toggle("hidden", panel.id !== `panel-${key}`);
-  });
-
-  if (window.location.hash !== `#${key}`) {
-    history.replaceState(null, "", `#${key}`);
-  }
-  closeSidebar();
-
-  // Release inactive tab cameras
-  if (key !== "enroll") stopEnrollCamera();
-  if (key !== "attendance") stopAttendanceCamera();
-
 const SYNC_STORAGE_KEY = "frs_sync_bundle_v1";
 let syncInFlight = null;
 
@@ -160,7 +135,6 @@ function saveSyncBundle(bundle) {
   try {
     localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(bundle));
   } catch (err) {
-    // Fallback without raw dataset images if localStorage quota is tight
     try {
       localStorage.setItem(
         SYNC_STORAGE_KEY,
@@ -204,7 +178,36 @@ async function syncModelToBackendIfNeeded() {
   return syncInFlight;
 }
 
-if (key === "enroll") {
+window.saveSyncBundle = saveSyncBundle;
+window.loadSyncBundle = loadSyncBundle;
+window.syncModelToBackendIfNeeded = syncModelToBackendIfNeeded;
+
+function activateTab(tabKey) {
+  const key = TAB_META[tabKey] ? tabKey : "enroll";
+  const meta = TAB_META[key];
+
+  document.getElementById("page-heading").textContent = meta.title;
+  document.getElementById("page-subheading").textContent = meta.subtitle;
+
+  document.querySelectorAll(".sidebar-tab").forEach((btn) => {
+    const isActive = btn.dataset.tab === key;
+    btn.className = isActive ? ACTIVE_NAV_CLASS : INACTIVE_NAV_CLASS;
+  });
+
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.id !== `panel-${key}`);
+  });
+
+  if (window.location.hash !== `#${key}`) {
+    history.replaceState(null, "", `#${key}`);
+  }
+  closeSidebar();
+
+  // Release inactive tab cameras
+  if (key !== "enroll") stopEnrollCamera();
+  if (key !== "attendance") stopAttendanceCamera();
+
+  if (key === "enroll") {
     initFilmstrip();
     loadStudents();
   }
