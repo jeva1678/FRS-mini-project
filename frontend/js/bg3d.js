@@ -61,8 +61,8 @@
   const BASE_EDGE = new THREE.Color(0x94a3b8);
   const ACCENT_PALETTE = [
     new THREE.Color(0x22d3ee), // Electric Cyan
-    new THREE.Color(0x6366f1), // Indigo
-    new THREE.Color(0x10b981), // Neon Emerald
+    new THREE.Color(0x4f46e5), // Indigo
+    new THREE.Color(0x06b6d4), // Bright Cyan
   ];
 
   const tiles = [];
@@ -263,8 +263,8 @@
       }
     }
 
-    // ~800ms smooth return to normal after release (e^(-0.80 / 0.17) ~= 0.009)
-    const decay = Math.exp(-dt / 0.17);
+    // ~600ms smooth return to normal after release (e^(-0.60 / 0.13) ~= 0.0099)
+    const decay = Math.exp(-dt / 0.13);
     let anyActive = ripples.length > 0 || pointerActive;
 
     for (let i = 0; i < tiles.length; i += 1) {
