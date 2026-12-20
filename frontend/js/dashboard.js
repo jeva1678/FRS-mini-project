@@ -1136,13 +1136,57 @@ function updateLivenessUI(state) {
   livenessBadge.textContent = info.label;
 }
 
-const BROWSER_CHALLENGES = [
-  { challenge: "turn_left", prompt: "Slowly turn your head slightly LEFT" },
-  { challenge: "turn_right", prompt: "Slowly turn your head slightly RIGHT" },
-];
+const LIVENESS_DEFAULT_PROMPT = "Blink your eyes once or turn your head slightly to verify";
+window.livenessVerified = false;
+
+let faceLandmarker = null;
+let faceLandmarkerLoading = null;
+let faceLandmarkerFailed = false;
+
+async function getFaceLandmarker() {
+  if (faceLandmarkerFailed) return null;
+  if (faceLandmarker) return faceLandmarker;
+  if (faceLandmarkerLoading) return faceLandmarkerLoading;
+
+  faceLandmarkerLoading = (async () => {
+    try {
+      const vision = await import(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs"
+      );
+      const fileset = await vision.FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      const modelUrl =
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+      try {
+        faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1,
+        });
+      } catch (_) {
+        faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1,
+        });
+      }
+      return faceLandmarker;
+    } catch (err) {
+      faceLandmarkerFailed = true;
+      return null;
+    } finally {
+      faceLandmarkerLoading = null;
+    }
+  })();
+
+  return faceLandmarkerLoading;
+}
 
 let browserLiveness = {
-  challenge: "turn_left",
+  challenge: "blink_or_turn",
   prompt: "Start a session to activate Blink / Head-Turn verification",
   baselineCx: null,
   baselineCy: null,
@@ -1154,19 +1198,10 @@ let browserLiveness = {
 };
 
 function resetBrowserLiveness(mode = "instant", preferredChallenge = null) {
-  let picked;
-  if (preferredChallenge === "turn_left") {
-    picked = BROWSER_CHALLENGES[0];
-  } else if (preferredChallenge === "turn_right") {
-    picked = BROWSER_CHALLENGES[1];
-  } else if (mode === "blink") {
-    picked = { challenge: "motion", prompt: "Move slightly or blink naturally to verify liveness" };
-  } else {
-    picked = BROWSER_CHALLENGES[Math.floor(Math.random() * BROWSER_CHALLENGES.length)];
-  }
+  window.livenessVerified = false;
   browserLiveness = {
-    challenge: picked.challenge,
-    prompt: picked.prompt,
+    challenge: preferredChallenge || mode || "blink_or_turn",
+    prompt: LIVENESS_DEFAULT_PROMPT,
     baselineCx: null,
     baselineCy: null,
     lastCx: null,
@@ -1176,17 +1211,46 @@ function resetBrowserLiveness(mode = "instant", preferredChallenge = null) {
     stage: "waiting",
   };
   updateLivenessUI(browserLiveness);
+  // Warm up FaceLandmarker in background without blocking camera startup
+  getFaceLandmarker();
   return browserLiveness;
 }
 
-function advanceBrowserLiveness(det) {
+function advanceBrowserLiveness(det, video = null) {
   if (!det || !det.detected || !det.box || !det.frame_width || !det.frame_height) {
     return browserLiveness;
   }
   if (browserLiveness.verified) {
+    window.livenessVerified = true;
     return browserLiveness;
   }
 
+  // 1. Check real eye blink via MediaPipe FaceLandmarker blendshapes if loaded
+  if (faceLandmarker && video && video.readyState >= 2) {
+    try {
+      const lmRes = faceLandmarker.detectForVideo(video, performance.now());
+      const cats = lmRes?.faceBlendshapes?.[0]?.categories || [];
+      let blinkLeft = 0;
+      let blinkRight = 0;
+      for (let i = 0; i < cats.length; i += 1) {
+        const name = cats[i].categoryName;
+        if (name === "eyeBlinkLeft") blinkLeft = cats[i].score;
+        else if (name === "eyeBlinkRight") blinkRight = cats[i].score;
+      }
+      if (blinkLeft > 0.45 || blinkRight > 0.45) {
+        browserLiveness.progress = 100;
+        browserLiveness.verified = true;
+        browserLiveness.stage = "verified";
+        window.livenessVerified = true;
+        updateLivenessUI(browserLiveness);
+        return browserLiveness;
+      }
+    } catch (_) {
+      // Fall through to bounding-box head turn / motion detector
+    }
+  }
+
+  // 2. Check head turn & natural motion (also serves as CDN fallback)
   const cx = (det.box.x + det.box.w / 2) / det.frame_width;
   const cy = (det.box.y + det.box.h / 2) / det.frame_height;
 
@@ -1206,24 +1270,17 @@ function advanceBrowserLiveness(det) {
   browserLiveness.lastCx = cx;
   browserLiveness.lastCy = cy;
 
-  let nextProgress = browserLiveness.progress;
-  if (browserLiveness.challenge === "turn_left" || browserLiveness.challenge === "turn_right") {
-    const dirDelta = browserLiveness.challenge === "turn_left" ? dx : -dx;
-    const directionalPct = (Math.max(0, dirDelta) / 0.045) * 100;
-    const motionBoost = stepMotion > 0.008 ? nextProgress + 18 : nextProgress;
-    nextProgress = Math.max(nextProgress, directionalPct, motionBoost);
-  } else {
-    if (stepMotion > 0.005 || Math.abs(dx) > 0.012) {
-      nextProgress += 34;
-    } else {
-      nextProgress += 12;
-    }
+  const headTurnPct = (Math.abs(dx) / 0.045) * 100;
+  let nextProgress = Math.max(browserLiveness.progress, headTurnPct);
+  if (stepMotion > 0.008) {
+    nextProgress = Math.max(nextProgress, browserLiveness.progress + 22);
   }
 
   browserLiveness.progress = Math.min(100, Math.round(nextProgress));
   if (browserLiveness.progress >= 100) {
     browserLiveness.verified = true;
     browserLiveness.stage = "verified";
+    window.livenessVerified = true;
   } else if (browserLiveness.progress >= 30) {
     browserLiveness.stage = "turning";
   } else {
@@ -1374,7 +1431,7 @@ async function runAttendanceTick() {
     return;
   }
 
-  const livenessState = advanceBrowserLiveness(det);
+  const livenessState = advanceBrowserLiveness(det, videoEl);
   const frameUrl = cropFace100x100(videoEl, det.box, 0.8);
   if (!frameUrl) return;
 
@@ -1557,6 +1614,7 @@ function stopAttendanceCamera() {
   if (nextChallengeBtn) nextChallengeBtn.disabled = true;
   if (livenessModeSelect) livenessModeSelect.disabled = false;
   setAttendanceCameraBadge("off", "Camera Off");
+  window.livenessVerified = false;
   updateLivenessUI({
     stage: "inactive",
     prompt: "Start a session to activate Blink / Head-Turn verification",
