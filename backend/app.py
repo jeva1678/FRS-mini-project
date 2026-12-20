@@ -40,6 +40,7 @@ from backend.database import (  # noqa: E402
     init_db,
     is_marked_today,
     mark_attendance,
+    restore_attendance_records,
     save_model_meta,
     set_attendance_status,
     update_attendance_status_by_id,
@@ -464,6 +465,7 @@ def api_enroll_complete():
                 "model": model_info,
                 "sync_bundle": {
                     "students": get_students(),
+                    "attendance": get_attendance_records(),
                     "dataset": engine.export_dataset_samples(),
                     "model_b64": engine.export_model_b64(),
                 },
@@ -476,9 +478,10 @@ def api_enroll_complete():
 @app.post("/api/sync-model")
 @login_required_api
 def api_sync_model():
-    """Restore /tmp SQLite students, dataset samples, and trained PCA model from browser cache."""
+    """Restore /tmp SQLite students, attendance, dataset samples, and trained PCA model."""
     data = request.get_json(silent=True) or {}
     students = data.get("students") or []
+    attendance = data.get("attendance") or []
     dataset = data.get("dataset") or {}
     model_b64 = data.get("model_b64")
 
@@ -513,14 +516,19 @@ def api_sync_model():
             elif int(existing.get("sample_count") or 0) < sample_count:
                 update_student_sample_count(existing["id"], sample_count)
 
+    restored_attendance = restore_attendance_records(attendance) if isinstance(attendance, list) else 0
+
     try:
         model_status = engine.import_sync_bundle(model_b64=model_b64, dataset=dataset)
         return jsonify(
             {
                 "ok": True,
                 "restored_students": restored_students,
+                "restored_attendance": restored_attendance,
                 "model": model_status,
                 "students": get_students(),
+                "attendance": get_attendance_records(),
+                "summary": get_attendance_summary(),
             }
         )
     except Exception as exc:
@@ -614,6 +622,7 @@ def api_attendance_toggle(record_id: int):
             "ok": True,
             "record": updated,
             "summary": get_attendance_summary(),
+            "attendance": get_attendance_records(),
         }
     )
 
@@ -647,6 +656,7 @@ def api_attendance_override():
             "ok": True,
             "record": record,
             "summary": get_attendance_summary(),
+            "attendance": get_attendance_records(),
         }
     )
 
@@ -828,6 +838,9 @@ def api_attendance_recognize():
 
     rec_result["liveness"] = liveness_state
     rec_result["newly_marked"] = newly_marked
+    if newly_marked:
+        rec_result["summary"] = get_attendance_summary()
+        rec_result["attendance"] = get_attendance_records()
     return jsonify(rec_result)
 
 
@@ -857,7 +870,14 @@ def api_attendance_mark():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 409
 
-    return jsonify({"ok": True, "record": record}), 201
+    return jsonify(
+        {
+            "ok": True,
+            "record": record,
+            "summary": get_attendance_summary(),
+            "attendance": get_attendance_records(),
+        }
+    ), 201
 
 
 @app.get("/api/math/status")

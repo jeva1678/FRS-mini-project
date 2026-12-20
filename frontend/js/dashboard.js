@@ -156,9 +156,27 @@ function loadSyncBundle() {
   }
 }
 
+function saveAttendanceToBundle(attendance, students = null) {
+  const existing = loadSyncBundle() || {};
+  const next = {
+    ...existing,
+    ...(Array.isArray(attendance) ? { attendance } : {}),
+    ...(Array.isArray(students) ? { students } : {}),
+  };
+  saveSyncBundle(next);
+}
+
 async function syncModelToBackendIfNeeded() {
   const bundle = loadSyncBundle();
-  if (!bundle || (!bundle.model_b64 && !bundle.dataset)) return false;
+  if (
+    !bundle ||
+    (!bundle.model_b64 &&
+      !bundle.dataset &&
+      !(Array.isArray(bundle.students) && bundle.students.length) &&
+      !(Array.isArray(bundle.attendance) && bundle.attendance.length))
+  ) {
+    return false;
+  }
   if (syncInFlight) return syncInFlight;
 
   syncInFlight = (async () => {
@@ -167,7 +185,8 @@ async function syncModelToBackendIfNeeded() {
         method: "POST",
         body: JSON.stringify(bundle),
       });
-      return Boolean(res?.model?.trained);
+      if (res?.summary) renderReviewSummary(res.summary);
+      return Boolean(res?.model?.trained || res?.ok);
     } catch (_) {
       return false;
     } finally {
@@ -179,6 +198,7 @@ async function syncModelToBackendIfNeeded() {
 }
 
 window.saveSyncBundle = saveSyncBundle;
+window.saveAttendanceToBundle = saveAttendanceToBundle;
 window.loadSyncBundle = loadSyncBundle;
 window.syncModelToBackendIfNeeded = syncModelToBackendIfNeeded;
 
@@ -218,12 +238,14 @@ function activateTab(tabKey) {
     });
   }
   if (key === "review") {
-    loadStudents();
-    const overrideDate = document.getElementById("override-date");
-    if (overrideDate && !overrideDate.value) {
-      overrideDate.value = new Date().toISOString().slice(0, 10);
-    }
-    loadReviewAttendance();
+    syncModelToBackendIfNeeded().finally(() => {
+      loadStudents();
+      const overrideDate = document.getElementById("override-date");
+      if (overrideDate && !overrideDate.value) {
+        overrideDate.value = new Date().toISOString().slice(0, 10);
+      }
+      loadReviewAttendance();
+    });
   }
   if (key === "math-lab") {
     syncModelToBackendIfNeeded().finally(() => {
@@ -1314,6 +1336,8 @@ async function runAttendanceTick() {
           "marked"
         );
       });
+      if (res.summary) renderReviewSummary(res.summary);
+      if (res.attendance) saveAttendanceToBundle(res.attendance);
       loadTodayAttendance();
     } else {
       faces.forEach((f) => {
@@ -1508,11 +1532,13 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
     return;
   }
   try {
-    await apiFetch("/api/attendance/mark", {
+    const res = await apiFetch("/api/attendance/mark", {
       method: "POST",
       body: JSON.stringify({ student_id: Number(select.value), status: "Present" }),
     });
     showToast("Attendance marked Present.");
+    if (res.summary) renderReviewSummary(res.summary);
+    if (res.attendance) saveAttendanceToBundle(res.attendance);
     loadTodayAttendance();
   } catch (err) {
     showToast(err.message, "error");
@@ -1606,6 +1632,9 @@ async function loadReviewAttendance() {
     lastReviewRecords = records;
     countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
     renderReviewSummary(data.summary);
+    if (!params.toString() && records.length > 0) {
+      saveAttendanceToBundle(records);
+    }
 
     if (records.length === 0) {
       tbody.innerHTML = `
@@ -1671,6 +1700,7 @@ async function loadReviewAttendance() {
           });
           showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
           renderReviewSummary(res.summary);
+          if (res.attendance) saveAttendanceToBundle(res.attendance);
           loadReviewAttendance();
         } catch (err) {
           showToast(err.message, "error");
@@ -1738,6 +1768,7 @@ document.getElementById("review-override-form")?.addEventListener("submit", asyn
     });
     showToast(`Saved override: ${res.record.name} (${res.record.date}) → ${res.record.status}`);
     renderReviewSummary(res.summary);
+    if (res.attendance) saveAttendanceToBundle(res.attendance);
     loadReviewAttendance();
   } catch (err) {
     showToast(err.message, "error");

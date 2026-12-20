@@ -467,6 +467,41 @@ def get_attendance_records(
     return [dict(row) for row in rows]
 
 
+def restore_attendance_records(records: list[dict[str, Any]]) -> int:
+    """Restore cached attendance records into SQLite without creating duplicates."""
+    if not records:
+        return 0
+    restored = 0
+    with get_connection() as conn:
+        roll_rows = conn.execute("SELECT id, UPPER(roll_no) AS roll_upper FROM students").fetchall()
+        roll_to_id = {row["roll_upper"]: row["id"] for row in roll_rows}
+
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            roll_upper = str(rec.get("roll_no", "")).strip().upper()
+            student_id = roll_to_id.get(roll_upper)
+            if student_id is None:
+                continue
+            rec_date = str(rec.get("date", "")).strip()
+            rec_time = str(rec.get("time", "")).strip() or "00:00:00"
+            status = str(rec.get("status", "Present")).strip()
+            if not rec_date or status not in ("Present", "Absent"):
+                continue
+            conf = rec.get("confidence")
+            conf_val = float(conf) if conf is not None else None
+            cursor = conn.execute(
+                """
+                INSERT OR IGNORE INTO attendance (student_id, date, time, confidence, status)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (student_id, rec_date, rec_time, conf_val, status),
+            )
+            if cursor.rowcount > 0:
+                restored += 1
+    return restored
+
+
 def get_attendance_summary() -> dict[str, Any]:
     """Compute top-level attendance KPIs including students below 75% attendance."""
     today = date.today().isoformat()
