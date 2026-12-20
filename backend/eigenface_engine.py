@@ -622,7 +622,8 @@ class EigenfaceEngine:
             eigenfaces_out.append(
                 {
                     "index": idx + 1,
-                    "label": f"Eigenface u{idx + 1}",
+                    "component": f"Eigenface {idx + 1}",
+                    "label": f"Eigenface {idx + 1}",
                     "eigenvalue": round(eigval, 2),
                     "variance_pct": round(ratio * 100.0, 2),
                     "image_b64": _contrast_stretch(basis_matrix[:, idx]),
@@ -631,14 +632,18 @@ class EigenfaceEngine:
 
         chart_count = min(10, len(raw_eigvals))
         eigenvalues_chart = []
+        cumulative = 0.0
         for idx in range(chart_count):
             eigval = float(raw_eigvals[idx])
             ratio = (eigval / total_var) if total_var > 0 else 0.0
+            pct = round(ratio * 100.0, 2)
+            cumulative = min(100.0, round(cumulative + pct, 2))
             eigenvalues_chart.append(
                 {
                     "component": f"λ{idx + 1}",
                     "eigenvalue": round(eigval, 2),
-                    "variance_pct": round(ratio * 100.0, 2),
+                    "variance_pct": pct,
+                    "cumulative_pct": cumulative,
                 }
             )
 
@@ -650,8 +655,10 @@ class EigenfaceEngine:
             "n_samples": int(len(model.get("labels", []))),
             "total_explained_pct": round(float(model.get("explained_variance", 0.0)) * 100.0, 2),
             "mean_face_b64": mean_face_b64,
+            "mean_face": mean_face_b64,
             "eigenfaces": eigenfaces_out,
             "eigenvalues_chart": eigenvalues_chart,
+            "eigenvalues": eigenvalues_chart,
         }
 
     def recognize_faces(

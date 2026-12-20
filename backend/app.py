@@ -536,6 +536,7 @@ def api_sync_model():
 
 
 @app.post("/api/math/retrain")
+@app.post("/api/retrain")
 @login_required_api
 def api_math_retrain():
     """Manually trigger Eigenfaces PCA model retraining from /dataset/*."""
@@ -549,7 +550,18 @@ def api_math_retrain():
                 explained_variance=model_info["explained_variance_ratio"],
                 model_path=model_info["model_path"],
             )
-        return jsonify({"ok": True, "model": model_info})
+        return jsonify(
+            {
+                "ok": True,
+                "model": model_info,
+                "sync_bundle": {
+                    "students": get_students(),
+                    "attendance": get_attendance_records(),
+                    "dataset": engine.export_dataset_samples(),
+                    "model_b64": engine.export_model_b64(),
+                },
+            }
+        )
     except ImportError as exc:
         return jsonify({"error": f"Math stack not installed: {exc}"}), 503
     except Exception as exc:
@@ -937,6 +949,7 @@ def api_math_student_matrix(roll_no: str):
 
 
 @app.get("/api/math/eigenfaces")
+@app.get("/api/math-lab/pca")
 @login_required_api
 def api_math_eigenfaces():
     """Return the class Mean Face, top 6 Eigenfaces, and Eigenvalues chart data."""

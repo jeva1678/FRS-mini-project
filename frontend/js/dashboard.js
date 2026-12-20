@@ -2472,13 +2472,14 @@ function renderEigenvaluesSvgChart(chartData) {
       const x = padLeft + i * slotW + (slotW - barW) / 2;
       const y = padTop + innerH - barH;
       const cx = x + barW / 2;
+      const cumPct = Number(item.cumulative_pct ?? item.variance_pct ?? 0);
       return `
         <g>
-          <title>${escapeHtml(item.component)}: λ=${item.eigenvalue}, ${item.variance_pct}% variance (cumulative ${item.cumulative_pct}%)</title>
+          <title>${escapeHtml(item.component)}: λ=${item.eigenvalue}, ${item.variance_pct}% variance (cumulative ${cumPct}%)</title>
           <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="6" fill="url(#eigenBarGrad)" />
-          <text x="${cx}" y="${Math.max(14, y - 6)}" text-anchor="middle" fill="#a5b4fc" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">${item.variance_pct.toFixed(1)}%</text>
+          <text x="${cx}" y="${Math.max(14, y - 6)}" text-anchor="middle" fill="#a5b4fc" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">${Number(item.variance_pct || 0).toFixed(1)}%</text>
           <text x="${cx}" y="${height - 20}" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600" font-family="JetBrains Mono, monospace">${escapeHtml(item.component)}</text>
-          <text x="${cx}" y="${height - 6}" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono, monospace">Σ ${item.cumulative_pct.toFixed(0)}%</text>
+          <text x="${cx}" y="${height - 6}" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono, monospace">Σ ${cumPct.toFixed(0)}%</text>
         </g>`;
     })
     .join("");
@@ -2506,7 +2507,14 @@ async function loadEigenfacesShowcase() {
   const totalVarBadge = document.getElementById("lab-total-variance-badge");
 
   try {
-    const viz = await apiFetch("/api/math/eigenfaces");
+    await window.syncModelToBackendIfNeeded?.();
+    let viz = await apiFetch("/api/math-lab/pca");
+    if (!viz.trained) {
+      const synced = await window.syncModelToBackendIfNeeded?.();
+      if (synced) {
+        viz = await apiFetch("/api/math-lab/pca");
+      }
+    }
     if (!viz.trained) {
       emptyEl?.classList.remove("hidden");
       contentEl?.classList.add("hidden");
@@ -2516,8 +2524,9 @@ async function loadEigenfacesShowcase() {
     emptyEl?.classList.add("hidden");
     contentEl?.classList.remove("hidden");
 
-    if (meanImg && viz.mean_face_b64) {
-      meanImg.src = viz.mean_face_b64;
+    const meanSrc = viz.mean_face || viz.mean_face_b64;
+    if (meanImg && meanSrc) {
+      meanImg.src = meanSrc;
     }
     if (totalVarBadge) {
       totalVarBadge.textContent = `Total: ${Number(viz.total_explained_pct || 0).toFixed(2)}% variance (${viz.n_components} PCs)`;
@@ -2526,22 +2535,22 @@ async function loadEigenfacesShowcase() {
     if (galleryEl) {
       galleryEl.innerHTML = (viz.eigenfaces || [])
         .map(
-          (ef) => `
+          (ef, idx) => `
           <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-center">
             <img
               src="${ef.image_b64}"
-              alt="${escapeHtml(ef.label)}"
+              alt="${escapeHtml(ef.label || `Eigenface ${idx + 1}`)}"
               class="pixelated mx-auto aspect-square w-full rounded-lg border border-slate-700 bg-black object-cover"
             />
-            <p class="mt-2 text-xs font-bold text-indigo-300">${escapeHtml(ef.component)}</p>
-            <p class="font-mono-math text-[10px] text-slate-300">${ef.variance_pct.toFixed(1)}% var</p>
-            <p class="font-mono-math text-[9px] text-slate-500">λ=${Number(ef.eigenvalue).toExponential(1)}</p>
+            <p class="mt-2 text-xs font-bold text-indigo-300">${escapeHtml(ef.component || ef.label || `Eigenface ${idx + 1}`)}</p>
+            <p class="font-mono-math text-[10px] text-slate-300">${Number(ef.variance_pct || 0).toFixed(1)}% var</p>
+            <p class="font-mono-math text-[9px] text-slate-500">λ=${Number(ef.eigenvalue || 0).toExponential(1)}</p>
           </div>`
         )
         .join("");
     }
 
-    renderEigenvaluesSvgChart(viz.eigenvalues_chart || []);
+    renderEigenvaluesSvgChart(viz.eigenvalues || viz.eigenvalues_chart || []);
   } catch (err) {
     emptyEl?.classList.remove("hidden");
     contentEl?.classList.add("hidden");
@@ -2551,6 +2560,7 @@ async function loadEigenfacesShowcase() {
 
 async function loadMathLab() {
   try {
+    await window.syncModelToBackendIfNeeded?.();
     const data = await apiFetch("/api/math/status");
     const model = data.model || {};
     const meta = (data.database && data.database.latest_model) || null;
@@ -2610,14 +2620,18 @@ document.getElementById("retrain-pca-btn")?.addEventListener("click", async (eve
   spinner?.classList.remove("hidden");
   if (label) label.textContent = "Retraining…";
   try {
-    const res = await apiFetch("/api/math/retrain", { method: "POST" });
+    await window.syncModelToBackendIfNeeded?.();
+    const res = await apiFetch("/api/retrain", { method: "POST" });
     const m = res.model || {};
+    if (res.sync_bundle) {
+      saveSyncBundle(res.sync_bundle);
+    }
     if (m.trained) {
       showToast(`PCA retrained (${m.n_components} components, ${m.explained_variance}% variance).`);
     } else {
       showToast(m.reason || "Not enough samples to train PCA.", "error");
     }
-    loadMathLab();
+    await loadMathLab();
   } catch (err) {
     showToast(err.message, "error");
   } finally {
