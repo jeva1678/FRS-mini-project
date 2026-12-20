@@ -843,6 +843,7 @@ def api_attendance_recognize():
                     confidence=face["confidence"],
                     status="Present",
                 )
+                record.setdefault("roll_number", record.get("roll_no", ""))
                 face["marked_now"] = True
                 face["already_marked"] = True
                 newly_marked.append(record)
@@ -863,12 +864,20 @@ def api_attendance_mark():
     """Mark attendance for a student today."""
     data = request.get_json(silent=True) or {}
     raw_id = data.get("student_id")
-    if raw_id is None:
-        return jsonify({"error": "student_id is required."}), 400
-    try:
-        student_id = int(raw_id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "student_id must be a valid integer."}), 400
+    roll_no = str(data.get("roll_no", "")).strip()
+
+    student_id = None
+    if roll_no:
+        student = get_student_by_roll(roll_no)
+        if student is not None:
+            student_id = int(student["id"])
+    if student_id is None:
+        if raw_id is None:
+            return jsonify({"error": "student_id or roll_no is required."}), 400
+        try:
+            student_id = int(raw_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "student_id must be a valid integer."}), 400
 
     confidence = data.get("confidence")
     if confidence is not None:
@@ -880,6 +889,7 @@ def api_attendance_mark():
     status = str(data.get("status", "Present")).strip() or "Present"
     try:
         record = mark_attendance(student_id, confidence=confidence, status=status)
+        record.setdefault("roll_number", record.get("roll_no", ""))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 409
 

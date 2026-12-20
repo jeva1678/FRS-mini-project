@@ -128,7 +128,86 @@ document.getElementById("close-sidebar-btn")?.addEventListener("click", closeSid
 backdrop?.addEventListener("click", closeSidebar);
 
 const SYNC_STORAGE_KEY = "frs_sync_bundle_v1";
+const ATTENDANCE_STORAGE_KEY = "frs_attendance_records";
 let syncInFlight = null;
+
+function getLocalDateStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getLocalTimeStr() {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8);
+}
+
+function loadLocalAttendanceRecords() {
+  try {
+    const raw = localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (_) {}
+  const bundle = loadSyncBundle();
+  return Array.isArray(bundle?.attendance) ? bundle.attendance : [];
+}
+
+function saveLocalAttendanceRecords(records) {
+  if (!Array.isArray(records)) return;
+  try {
+    localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(records));
+  } catch (_) {}
+}
+
+function upsertLocalAttendanceRecords(incoming, useBrowserTimestamp = false) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return loadLocalAttendanceRecords();
+  const existing = loadLocalAttendanceRecords();
+  const byKey = new Map();
+
+  const normalize = (rec) => {
+    const roll = String(rec.roll_no || rec.roll_number || "").trim().toUpperCase();
+    const recDate = useBrowserTimestamp ? getLocalDateStr() : String(rec.date || getLocalDateStr()).trim();
+    const recTime = useBrowserTimestamp ? getLocalTimeStr() : String(rec.time || getLocalTimeStr()).trim();
+    return {
+      ...rec,
+      roll_no: roll,
+      roll_number: roll,
+      date: recDate,
+      time: recTime,
+      status: rec.status || "Present",
+    };
+  };
+
+  existing.forEach((rec) => {
+    const norm = normalize(rec);
+    if (norm.roll_no && norm.date) {
+      byKey.set(`${norm.roll_no}_${norm.date}`, norm);
+    }
+  });
+
+  incoming.forEach((rec) => {
+    const norm = normalize(rec);
+    if (norm.roll_no && norm.date) {
+      byKey.set(`${norm.roll_no}_${norm.date}`, norm);
+    }
+  });
+
+  const merged = Array.from(byKey.values()).sort((a, b) =>
+    `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
+  );
+  saveLocalAttendanceRecords(merged);
+  saveAttendanceToBundle(merged);
+  return merged;
+}
+
+function getTodayLocalAttendance() {
+  const today = getLocalDateStr();
+  return loadLocalAttendanceRecords().filter((r) => String(r.date) === today);
+}
 
 function saveSyncBundle(bundle) {
   if (!bundle) return;
@@ -863,7 +942,7 @@ async function loadStudents() {
       students
         .map(
           (s) =>
-            `<option value="${s.id}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${escapeHtml(s.section || s.department)})</option>`
+            `<option value="${s.id}" data-roll="${escapeHtml(s.roll_no)}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${escapeHtml(s.section || s.department)})</option>`
         )
         .join("");
 
@@ -1349,16 +1428,17 @@ async function runAttendanceTick() {
 
     // Handle newly marked attendance records
     if (Array.isArray(res.newly_marked) && res.newly_marked.length > 0) {
+      upsertLocalAttendanceRecords(res.newly_marked, true);
       res.newly_marked.forEach((rec) => {
-        showToast(`Marked Present: ${rec.name} (${rec.roll_no}) — ${Number(rec.confidence || 0).toFixed(1)}%`);
+        const roll = rec.roll_no || rec.roll_number || "";
+        showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%`);
         appendSessionLog(
-          `${rec.name} (${rec.roll_no}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%`,
+          `${rec.name} (${roll}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%`,
           "marked"
         );
       });
       if (res.summary) renderReviewSummary(res.summary);
-      if (res.attendance) saveAttendanceToBundle(res.attendance);
-      loadTodayAttendance();
+      renderTodayAttendanceList(getTodayLocalAttendance());
     } else {
       faces.forEach((f) => {
         if (f.matched && f.already_marked && !f.marked_now && !seenAlreadyMarked.has(f.roll_no)) {
@@ -1500,45 +1580,60 @@ nextChallengeBtn?.addEventListener("click", async () => {
   }).catch(() => {});
 });
 
-async function loadTodayAttendance() {
+function renderTodayAttendanceList(records) {
   const list = document.getElementById("today-attendance-list");
   const countLabel = document.getElementById("today-count-label");
+  if (!list || !countLabel) return;
+
+  countLabel.textContent = `${records.length} entr${records.length === 1 ? "y" : "ies"} today`;
+
+  if (records.length === 0) {
+    list.innerHTML = `
+      <p class="rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-500">
+        No attendance marked today yet.
+      </p>`;
+    return;
+  }
+
+  list.innerHTML = records
+    .map(
+      (r) => `
+      <div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
+        <div>
+          <p class="text-sm font-medium text-white">${escapeHtml(r.name)}</p>
+          <p class="font-mono-math text-xs text-slate-400">
+            ${escapeHtml(r.roll_no || r.roll_number)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time)}
+          </p>
+        </div>
+        <div class="text-right">
+          <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+            ${escapeHtml(r.status)}
+          </span>
+          <p class="mt-1 font-mono-math text-[10px] text-slate-400">
+            ${r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual"}
+          </p>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+async function loadTodayAttendance() {
+  // Immediately render cached localStorage records so Marked Today never flickers to 0
+  renderTodayAttendanceList(getTodayLocalAttendance());
+
   try {
     const data = await apiFetch("/api/attendance/today");
-    const records = data.records || [];
-    countLabel.textContent = `${records.length} entr${records.length === 1 ? "y" : "ies"} today`;
-
-    if (records.length === 0) {
-      list.innerHTML = `
-        <p class="rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-500">
-          No attendance marked today yet.
-        </p>`;
-      return;
+    const serverRecords = data.records || [];
+    if (serverRecords.length > 0) {
+      upsertLocalAttendanceRecords(serverRecords, false);
     }
-
-    list.innerHTML = records
-      .map(
-        (r) => `
-        <div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
-          <div>
-            <p class="text-sm font-medium text-white">${escapeHtml(r.name)}</p>
-            <p class="font-mono-math text-xs text-slate-400">
-              ${escapeHtml(r.roll_no)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time)}
-            </p>
-          </div>
-          <div class="text-right">
-            <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-              ${escapeHtml(r.status)}
-            </span>
-            <p class="mt-1 font-mono-math text-[10px] text-slate-400">
-              ${r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual"}
-            </p>
-          </div>
-        </div>`
-      )
-      .join("");
+    renderTodayAttendanceList(getTodayLocalAttendance());
   } catch (err) {
-    list.innerHTML = `<p class="text-xs text-rose-300">${escapeHtml(err.message)}</p>`;
+    const list = document.getElementById("today-attendance-list");
+    if (list && getTodayLocalAttendance().length === 0) {
+      list.innerHTML = `<p class="text-xs text-rose-300">${escapeHtml(err.message)}</p>`;
+    }
   }
 }
 
@@ -1551,15 +1646,27 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
     showToast("Please select a student first.", "error");
     return;
   }
+  const selectedOpt = select.selectedOptions?.[0];
+  const rollNo = selectedOpt?.dataset?.roll || "";
   try {
     const res = await apiFetch("/api/attendance/mark", {
       method: "POST",
-      body: JSON.stringify({ student_id: Number(select.value), status: "Present" }),
+      body: JSON.stringify({
+        student_id: Number(select.value),
+        roll_no: rollNo,
+        status: "Present",
+      }),
     });
+    if (res.record) {
+      upsertLocalAttendanceRecords([res.record], true);
+      appendSessionLog(
+        `${res.record.name} (${res.record.roll_no}) marked Present · Manual`,
+        "marked"
+      );
+    }
     showToast("Attendance marked Present.");
     if (res.summary) renderReviewSummary(res.summary);
-    if (res.attendance) saveAttendanceToBundle(res.attendance);
-    loadTodayAttendance();
+    renderTodayAttendanceList(getTodayLocalAttendance());
   } catch (err) {
     showToast(err.message, "error");
   }
