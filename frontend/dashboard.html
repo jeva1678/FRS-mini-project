@@ -112,7 +112,7 @@
         </button>
       </nav>
 
-      <!-- Teacher Profile & Logout -->
+      <!-- Teacher Profile, Backup & Restore, Logout -->
       <div class="border-t border-slate-800/80 p-4">
         <div class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
           <div
@@ -125,6 +125,36 @@
             <p id="teacher-name" class="truncate text-sm font-semibold text-white">Loading…</p>
             <p id="teacher-meta" class="truncate text-xs text-slate-400">@teacher</p>
           </div>
+        </div>
+
+        <!-- Backup & Restore Dataset -->
+        <div class="mt-3 rounded-xl border border-slate-800/90 bg-slate-900/60 p-2.5">
+          <p class="mb-2 px-1 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Backup &amp; Restore Dataset
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              id="export-backup-btn"
+              type="button"
+              class="flex items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-2 text-[11px] font-semibold text-slate-200 transition hover:border-indigo-500/50 hover:bg-indigo-500/10 hover:text-indigo-200"
+            >
+              <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+              </svg>
+              <span>Export Backup</span>
+            </button>
+            <button
+              id="import-backup-btn"
+              type="button"
+              class="flex items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-2 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-200"
+            >
+              <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M17 8l-5-5m0 0L7 8m5-5v12" />
+              </svg>
+              <span>Import Backup</span>
+            </button>
+          </div>
+          <input id="backup-import-input" type="file" accept=".json,application/json" class="hidden" />
         </div>
 
         <button
@@ -245,7 +275,7 @@
 
             <!-- Step 2: Camera Face Enrollment + 20-Sample Filmstrip -->
             <div class="space-y-5 lg:col-span-7">
-              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <div id="enroll-camera-card" class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
                 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
@@ -360,11 +390,11 @@
             </div>
           </div>
 
-          <!-- Enrolled Students Table -->
+          <!-- Manage Enrolled Students Card -->
           <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
             <div class="mb-4 flex items-center justify-between">
               <div>
-                <h2 class="text-base font-semibold text-white">Enrolled Students</h2>
+                <h2 class="text-base font-semibold text-white">Manage Enrolled Students</h2>
                 <p id="students-count-label" class="text-xs text-slate-400">Loading students…</p>
               </div>
               <button
@@ -1044,6 +1074,123 @@
                   </span>
                 </div>
                 <div id="lab-eigenvalues-chart" class="w-full overflow-x-auto"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. LIVE EIGENFACE RECONSTRUCTION -->
+          <div class="rounded-2xl border border-slate-800 bg-slate-900/75 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+              <div>
+                <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                  Subspace Projection &amp; Synthesis
+                </span>
+                <h2 class="mt-0.5 text-lg font-bold text-white">Live Eigenface Reconstruction</h2>
+                <p class="text-xs text-slate-400">
+                  Reconstruct any enrolled student&rsquo;s face using the top <code class="font-mono-math text-indigo-300">k</code> eigenvectors:
+                  <code class="font-mono-math text-emerald-300">x&#770; = &mu; + &Sigma;&#7522;&#8332;&#8321;&#7503; w&#7522; u&#7522;</code>
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <select
+                  id="recon-student-select"
+                  aria-label="Select student for Live Eigenface Reconstruction"
+                  class="min-w-[210px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                >
+                  <option value="">Select enrolled student…</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Empty state when no student or trained PCA model -->
+            <div id="lab-recon-empty" class="mt-6 rounded-xl border border-dashed border-slate-700 bg-slate-950/50 px-6 py-10 text-center">
+              <p class="text-sm font-medium text-slate-300">Reconstruction Ready When Model Is Trained</p>
+              <p class="mt-1 text-xs text-slate-500">
+                Enroll at least one student (with face samples) and choose them above to interactively reconstruct their face from 1 to 15 eigenfaces.
+              </p>
+            </div>
+
+            <!-- Active Reconstruction Workspace -->
+            <div id="lab-recon-content" class="mt-6 hidden space-y-6">
+              <!-- Slider & Live Math Metrics -->
+              <div class="grid gap-4 lg:grid-cols-12">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4 lg:col-span-6">
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <label for="recon-k-slider" class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      Eigenfaces Used <code class="font-mono-math text-indigo-300">(k)</code>
+                    </label>
+                    <span
+                      id="recon-k-value"
+                      class="rounded-full border border-indigo-500/40 bg-indigo-500/15 px-3 py-0.5 font-mono-math text-xs font-bold text-indigo-200"
+                    >
+                      k = 5
+                    </span>
+                  </div>
+                  <input
+                    id="recon-k-slider"
+                    type="range"
+                    min="1"
+                    max="15"
+                    step="1"
+                    value="5"
+                    class="math-slider w-full"
+                  />
+                  <div class="mt-1.5 flex justify-between font-mono-math text-[10px] text-slate-500">
+                    <span>k = 1 (Blurry Mean)</span>
+                    <span>k = 8</span>
+                    <span>k = 15 (Sharp)</span>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 lg:col-span-6">
+                  <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Reconstruction Error <code class="font-mono-math text-amber-300">&Vert;x &minus; x&#770;&Vert;&#8322;</code>
+                    </p>
+                    <p id="recon-error-value" class="mt-2 font-mono-math text-2xl font-bold text-amber-300">—</p>
+                    <p class="mt-1 text-[11px] text-slate-500">Euclidean L2 distance in ℝ¹⁰⁰⁰⁰</p>
+                  </div>
+
+                  <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Cumulative Variance
+                    </p>
+                    <p id="recon-variance-value" class="mt-2 font-mono-math text-2xl font-bold text-emerald-300">—%</p>
+                    <p id="recon-components-note" class="mt-1 text-[11px] text-slate-500">Captured by top k eigenvectors</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Side-by-Side Original vs Reconstructed Previews -->
+              <div class="grid gap-6 sm:grid-cols-2">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4 text-center">
+                  <div class="mb-3 flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Original Face (x)</span>
+                    <span class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 font-mono-math text-[10px] text-slate-400">100×100 Grayscale</span>
+                  </div>
+                  <img
+                    id="recon-original-img"
+                    alt="Original 100x100 grayscale face"
+                    class="pixelated mx-auto aspect-square w-full max-w-[240px] rounded-xl border border-slate-700 bg-black object-cover"
+                  />
+                </div>
+
+                <div class="rounded-xl border border-indigo-500/40 bg-slate-950/75 p-4 text-center">
+                  <div class="mb-3 flex items-center justify-between">
+                    <span id="recon-k-heading" class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Reconstructed Face (x&#770;, k = 5)</span>
+                    <span
+                      id="recon-status-pill"
+                      class="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono-math text-[10px] text-indigo-300"
+                    >
+                      Live PCA
+                    </span>
+                  </div>
+                  <img
+                    id="recon-reconstructed-img"
+                    alt="Reconstructed 100x100 grayscale face"
+                    class="pixelated mx-auto aspect-square w-full max-w-[240px] rounded-xl border border-indigo-500/40 bg-black object-cover"
+                  />
+                </div>
               </div>
             </div>
           </div>

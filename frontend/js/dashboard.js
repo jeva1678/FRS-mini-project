@@ -922,6 +922,7 @@ async function loadStudents() {
   const select = document.getElementById("manual-student-select");
   const overrideSelect = document.getElementById("override-student-select");
   const labSelect = document.getElementById("lab-student-select");
+  const reconSelect = document.getElementById("recon-student-select");
   const enrollSelect = document.getElementById("enroll-student-select");
   const attendanceTargetSelect = document.getElementById("attendance-target-student-select");
 
@@ -1005,6 +1006,20 @@ async function loadStudents() {
         labSelect.value = prev;
       }
     }
+    if (reconSelect) {
+      const prevRecon = reconSelect.value;
+      reconSelect.innerHTML =
+        `<option value="">Select enrolled student…</option>` +
+        students
+          .map(
+            (s) =>
+              `<option value="${escapeHtml(s.roll_no)}" data-samples="${Number(s.sample_count || 0)}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${Number(s.sample_count || 0)} samples)</option>`
+          )
+          .join("");
+      if (prevRecon && students.some((s) => s.roll_no === prevRecon)) {
+        reconSelect.value = prevRecon;
+      }
+    }
 
     if (students.length === 0) {
       tbody.innerHTML = `
@@ -1021,7 +1036,7 @@ async function loadStudents() {
         const count = Number(s.sample_count || 0);
         const statusBadge =
           count > 0
-            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">Enrolled (${count})</span>`
+            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">Enrolled — ${count} samples</span>`
             : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
         return `
         <tr class="hover:bg-slate-800/40">
@@ -1031,27 +1046,84 @@ async function loadStudents() {
           <td class="px-4 py-3">${statusBadge}</td>
           <td class="px-4 py-3 text-xs text-slate-400">${escapeHtml(s.created_at || "")}</td>
           <td class="px-4 py-3 text-right">
-            <button
-              type="button"
-              data-delete-student="${s.id}"
-              class="rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
-            >
-              Remove
-            </button>
+            <div class="inline-flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-reenroll-roll="${escapeHtml(s.roll_no)}"
+                data-reenroll-name="${escapeHtml(s.name)}"
+                class="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+              >
+                Re-enroll
+              </button>
+              <button
+                type="button"
+                data-delete-roll="${escapeHtml(s.roll_no)}"
+                data-delete-name="${escapeHtml(s.name)}"
+                class="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+              >
+                Delete
+              </button>
+            </div>
           </td>
         </tr>`;
       })
       .join("");
 
-    tbody.querySelectorAll("[data-delete-student]").forEach((btn) => {
+    tbody.querySelectorAll("[data-reenroll-roll]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const roll = btn.getAttribute("data-reenroll-roll") || "";
+        const name = btn.getAttribute("data-reenroll-name") || roll;
+        if (enrollSelect) {
+          enrollSelect.value = roll;
+          enrollSelect.dispatchEvent(new Event("change"));
+        }
+        initFilmstrip();
+        const progText = document.getElementById("enroll-progress-text");
+        const progBar = document.getElementById("enroll-progress-bar");
+        if (progText) progText.textContent = "0 / 20";
+        if (progBar) progBar.style.width = "0%";
+        document.getElementById("enroll-camera-card")?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+        showToast(`Ready to re-enroll ${name} (${roll}). Next capture will replace old samples.`);
+      });
+    });
+
+    tbody.querySelectorAll("[data-delete-roll]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const id = btn.getAttribute("data-delete-student");
+        const roll = btn.getAttribute("data-delete-roll") || "";
+        const name = btn.getAttribute("data-delete-name") || roll;
+        if (!window.confirm(`Delete ${name} (${roll}) and all their face samples?`)) {
+          return;
+        }
+        btn.disabled = true;
         try {
-          await apiFetch(`/api/students/${id}`, { method: "DELETE" });
-          showToast("Student removed, dataset cleaned, and PCA model updated.");
-          loadStudents();
+          const res = await apiFetch(`/api/students/${encodeURIComponent(roll)}`, {
+            method: "DELETE",
+          });
+
+          const existingBundle = loadSyncBundle() || {};
+          const nextDataset = { ...(existingBundle.dataset || {}) };
+          delete nextDataset[roll];
+          const nextStudents = Array.isArray(res?.students)
+            ? res.students
+            : (existingBundle.students || []).filter((st) => st.roll_no !== roll);
+          saveSyncBundle({
+            ...existingBundle,
+            students: nextStudents,
+            dataset: res?.sync_bundle?.dataset || nextDataset,
+            model_b64: res?.sync_bundle?.model_b64 ?? null,
+          });
+          reconCache.clear();
+
+          showToast(`${name} (${roll}) deleted and PCA model updated.`);
+          await loadStudents();
+          await loadReviewData?.();
         } catch (err) {
           showToast(err.message, "error");
+        } finally {
+          btn.disabled = false;
         }
       });
     });
@@ -2558,6 +2630,161 @@ async function loadEigenfacesShowcase() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Live Eigenface Reconstruction (Math Lab)
+// ---------------------------------------------------------------------------
+
+const reconCache = new Map();
+let reconInFlight = false;
+let pendingReconRequest = null;
+
+function applyReconResultToUI(data, requestedK) {
+  const emptyEl = document.getElementById("lab-recon-empty");
+  const contentEl = document.getElementById("lab-recon-content");
+  const origImg = document.getElementById("recon-original-img");
+  const reconImg = document.getElementById("recon-reconstructed-img");
+  const errorEl = document.getElementById("recon-error-value");
+  const varEl = document.getElementById("recon-variance-value");
+  const kValueEl = document.getElementById("recon-k-value");
+  const kHeadingEl = document.getElementById("recon-k-heading");
+  const noteEl = document.getElementById("recon-components-note");
+  const statusPill = document.getElementById("recon-status-pill");
+
+  if (!data || !data.trained) {
+    emptyEl?.classList.remove("hidden");
+    contentEl?.classList.add("hidden");
+    return;
+  }
+
+  emptyEl?.classList.add("hidden");
+  contentEl?.classList.remove("hidden");
+
+  if (origImg && data.original_b64) {
+    origImg.src = data.original_b64;
+  }
+  if (reconImg && data.reconstructed_b64) {
+    reconImg.src = data.reconstructed_b64;
+  }
+
+  const usedK = Number(data.k || requestedK || 1);
+  const maxK = Number(data.n_components || usedK);
+  if (kValueEl) {
+    kValueEl.textContent =
+      usedK !== Number(requestedK) ? `k = ${usedK} (max ${maxK})` : `k = ${usedK}`;
+  }
+  if (kHeadingEl) {
+    kHeadingEl.textContent = `Reconstructed Face (x̂, k = ${usedK})`;
+  }
+  if (errorEl) {
+    errorEl.textContent = Number(data.reconstruction_error ?? 0).toFixed(2);
+  }
+  if (varEl) {
+    varEl.textContent = `${Number(data.cumulative_variance_pct ?? 0).toFixed(2)}%`;
+  }
+  if (noteEl) {
+    noteEl.textContent = `Captured by top ${usedK} of ${maxK} eigenvectors`;
+  }
+  if (statusPill) {
+    statusPill.textContent = "Live PCA";
+  }
+}
+
+async function requestEigenfaceReconstruction(rollNo, k) {
+  const emptyEl = document.getElementById("lab-recon-empty");
+  const contentEl = document.getElementById("lab-recon-content");
+  const kValueEl = document.getElementById("recon-k-value");
+  const kHeadingEl = document.getElementById("recon-k-heading");
+  const statusPill = document.getElementById("recon-status-pill");
+
+  if (!rollNo) {
+    emptyEl?.classList.remove("hidden");
+    contentEl?.classList.add("hidden");
+    return;
+  }
+
+  const kInt = Math.max(1, Math.min(15, Number(k) || 1));
+  if (kValueEl) kValueEl.textContent = `k = ${kInt}`;
+  if (kHeadingEl) kHeadingEl.textContent = `Reconstructed Face (x̂, k = ${kInt})`;
+
+  const cacheKey = `${rollNo}:${kInt}`;
+  if (reconCache.has(cacheKey)) {
+    applyReconResultToUI(reconCache.get(cacheKey), kInt);
+    return;
+  }
+
+  if (reconInFlight) {
+    pendingReconRequest = { rollNo, k: kInt };
+    if (statusPill) statusPill.textContent = "Updating…";
+    return;
+  }
+
+  reconInFlight = true;
+  if (statusPill) statusPill.textContent = "Computing…";
+
+  try {
+    await window.syncModelToBackendIfNeeded?.();
+    let res = await apiFetch(
+      `/api/math-lab/reconstruct?roll_number=${encodeURIComponent(rollNo)}&k=${kInt}`
+    );
+    if (!res.trained) {
+      const synced = await window.syncModelToBackendIfNeeded?.();
+      if (synced) {
+        res = await apiFetch(
+          `/api/math-lab/reconstruct?roll_number=${encodeURIComponent(rollNo)}&k=${kInt}`
+        );
+      }
+    }
+
+    if (res.trained) {
+      reconCache.set(cacheKey, res);
+    }
+    applyReconResultToUI(res, kInt);
+  } catch (err) {
+    if (statusPill) statusPill.textContent = "Error";
+    showToast(err.message, "error");
+  } finally {
+    reconInFlight = false;
+    if (pendingReconRequest) {
+      const next = pendingReconRequest;
+      pendingReconRequest = null;
+      requestEigenfaceReconstruction(next.rollNo, next.k);
+    }
+  }
+}
+
+function autoSelectFirstReconStudent() {
+  const reconSelect = document.getElementById("recon-student-select");
+  const kSlider = document.getElementById("recon-k-slider");
+  if (!reconSelect) return;
+
+  const kVal = Number(kSlider?.value || 5);
+  if (reconSelect.value) {
+    requestEigenfaceReconstruction(reconSelect.value, kVal);
+    return;
+  }
+
+  const options = Array.from(reconSelect.options).filter((o) => o.value);
+  const withSamples = options.find((o) => Number(o.dataset.samples || 0) > 0) || options[0];
+  if (withSamples) {
+    reconSelect.value = withSamples.value;
+    requestEigenfaceReconstruction(withSamples.value, kVal);
+  } else {
+    requestEigenfaceReconstruction("", kVal);
+  }
+}
+
+document.getElementById("recon-student-select")?.addEventListener("change", (event) => {
+  const kVal = Number(document.getElementById("recon-k-slider")?.value || 5);
+  requestEigenfaceReconstruction(event.target.value, kVal);
+});
+
+document.getElementById("recon-k-slider")?.addEventListener("input", (event) => {
+  const rollNo = document.getElementById("recon-student-select")?.value || "";
+  if (rollNo) {
+    requestEigenfaceReconstruction(rollNo, Number(event.target.value));
+  }
+});
+
 async function loadMathLab() {
   try {
     await window.syncModelToBackendIfNeeded?.();
@@ -2610,6 +2837,7 @@ async function loadMathLab() {
   }
 
   loadEigenfacesShowcase();
+  autoSelectFirstReconStudent();
 }
 
 document.getElementById("retrain-pca-btn")?.addEventListener("click", async (event) => {
@@ -2626,6 +2854,7 @@ document.getElementById("retrain-pca-btn")?.addEventListener("click", async (eve
     if (res.sync_bundle) {
       saveSyncBundle(res.sync_bundle);
     }
+    reconCache.clear();
     if (m.trained) {
       showToast(`PCA retrained (${m.n_components} components, ${m.explained_variance}% variance).`);
     } else {
@@ -2642,6 +2871,127 @@ document.getElementById("retrain-pca-btn")?.addEventListener("click", async (eve
 });
 
 // ---------------------------------------------------------------------------
+// Backup & Restore Dataset (localStorage Export / Import)
+// ---------------------------------------------------------------------------
+
+const PENDING_TOAST_KEY = "frs_pending_toast";
+
+function exportDatasetBackup() {
+  const bundle = loadSyncBundle() || {};
+  const students = Array.isArray(bundle.students) ? bundle.students : [];
+  const dataset =
+    bundle.dataset && typeof bundle.dataset === "object" && !Array.isArray(bundle.dataset)
+      ? bundle.dataset
+      : {};
+  const attendance = loadLocalAttendanceRecords();
+
+  const payload = {
+    version: 1,
+    exported_at: new Date().toISOString(),
+    students,
+    dataset,
+    attendance,
+    model_b64: bundle.model_b64 || null,
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `frs-backup-${getLocalDateStr()}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+
+  showToast(
+    `Backup exported (${students.length} student${students.length === 1 ? "" : "s"}, ${attendance.length} attendance record${attendance.length === 1 ? "" : "s"}).`
+  );
+}
+
+function validateBackupPayload(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return "Backup file must be a valid JSON object.";
+  }
+  if (!Array.isArray(parsed.students)) {
+    return "Invalid backup: missing 'students' array.";
+  }
+  if (!parsed.dataset || typeof parsed.dataset !== "object" || Array.isArray(parsed.dataset)) {
+    return "Invalid backup: missing 'dataset' face samples map.";
+  }
+  if (!Array.isArray(parsed.attendance)) {
+    return "Invalid backup: missing 'attendance' array.";
+  }
+  for (const [roll, samples] of Object.entries(parsed.dataset)) {
+    if (!roll || !Array.isArray(samples)) {
+      return `Invalid backup: face samples for '${roll}' must be an array.`;
+    }
+  }
+  return null;
+}
+
+async function importDatasetBackup(file) {
+  if (!file) return;
+  const importBtn = document.getElementById("import-backup-btn");
+  if (importBtn) importBtn.disabled = true;
+
+  try {
+    const rawText = await file.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (_) {
+      throw new Error("Could not parse JSON. Please select a valid .json backup file.");
+    }
+
+    const validationError = validateBackupPayload(parsed);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    saveLocalAttendanceRecords(parsed.attendance);
+    saveSyncBundle({
+      students: parsed.students,
+      dataset: parsed.dataset,
+      attendance: parsed.attendance,
+      model_b64: null,
+    });
+
+    await window.syncModelToBackendIfNeeded?.();
+
+    const msg = `Backup restored (${parsed.students.length} student${parsed.students.length === 1 ? "" : "s"}, ${parsed.attendance.length} attendance record${parsed.attendance.length === 1 ? "" : "s"}) and PCA model retrained.`;
+    try {
+      sessionStorage.setItem(PENDING_TOAST_KEY, JSON.stringify({ message: msg, type: "success" }));
+    } catch (_) {}
+
+    window.location.reload();
+  } catch (err) {
+    showToast(err.message || "Failed to import backup.", "error");
+  } finally {
+    if (importBtn) importBtn.disabled = false;
+  }
+}
+
+document.getElementById("export-backup-btn")?.addEventListener("click", exportDatasetBackup);
+
+document.getElementById("import-backup-btn")?.addEventListener("click", () => {
+  const input = document.getElementById("backup-import-input");
+  if (input) {
+    input.value = "";
+    input.click();
+  }
+});
+
+document.getElementById("backup-import-input")?.addEventListener("change", (event) => {
+  const file = event.target?.files?.[0];
+  if (file) {
+    importDatasetBackup(file);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Initialize
 // ---------------------------------------------------------------------------
 
@@ -2650,4 +3000,15 @@ document.addEventListener("DOMContentLoaded", () => {
   loadTeacherProfile();
   const initialTab = window.location.hash.replace("#", "") || "enroll";
   activateTab(initialTab);
+
+  try {
+    const pendingRaw = sessionStorage.getItem(PENDING_TOAST_KEY);
+    if (pendingRaw) {
+      sessionStorage.removeItem(PENDING_TOAST_KEY);
+      const pending = JSON.parse(pendingRaw);
+      if (pending?.message) {
+        showToast(pending.message, pending.type || "success");
+      }
+    }
+  } catch (_) {}
 });

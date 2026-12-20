@@ -321,11 +321,24 @@ def api_students_create():
     return jsonify({"ok": True, "student": student}), 201
 
 
-@app.delete("/api/students/<int:student_id>")
+@app.delete("/api/students/<identifier>")
 @login_required_api
-def api_students_delete(student_id: int):
-    """Remove a student record, delete their /dataset folder, and retrain PCA."""
-    deleted = delete_student(student_id)
+def api_students_delete(identifier: str):
+    """Remove a student by roll_number (or numeric id), delete their dataset samples, and retrain PCA."""
+    target = None
+    try:
+        safe_roll = sanitize_roll_no(identifier)
+        target = get_student_by_roll(safe_roll)
+    except ValueError:
+        target = None
+
+    if target is None and identifier.isdigit():
+        deleted = delete_student(int(identifier))
+    elif target is not None:
+        deleted = delete_student(int(target["id"]))
+    else:
+        deleted = None
+
     if deleted is None:
         return jsonify({"error": "Student not found."}), 404
 
@@ -345,7 +358,19 @@ def api_students_delete(student_id: int):
     except Exception as exc:
         retrain_info = {"trained": False, "error": str(exc)}
 
-    return jsonify({"ok": True, "deleted": deleted, "model": retrain_info})
+    return jsonify(
+        {
+            "ok": True,
+            "deleted": deleted,
+            "model": retrain_info,
+            "students": get_students(),
+            "sync_bundle": {
+                "students": get_students(),
+                "dataset": engine.export_dataset_samples(),
+                "model_b64": engine.export_model_b64(),
+            },
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -970,6 +995,44 @@ def api_math_eigenfaces():
         return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
     except Exception as exc:
         return jsonify({"error": f"Could not render eigenfaces: {exc}"}), 500
+
+
+@app.route("/api/math-lab/reconstruct", methods=["GET", "POST"])
+@login_required_api
+def api_math_reconstruct():
+    """Reconstruct a student's face using the top-k eigenfaces and return error + variance."""
+    payload = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    roll_number = (
+        payload.get("roll_number")
+        or payload.get("roll_no")
+        or request.args.get("roll_number")
+        or request.args.get("roll_no")
+        or ""
+    ).strip()
+
+    raw_k = payload.get("k") if "k" in payload else request.args.get("k", "1")
+    try:
+        k_val = int(raw_k)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Parameter 'k' must be an integer."}), 400
+
+    if not roll_number:
+        return jsonify({"error": "Parameter 'roll_number' is required."}), 400
+
+    try:
+        safe_roll = sanitize_roll_no(roll_number)
+        result = engine.reconstruct_face(safe_roll, k=k_val)
+        if result.get("trained"):
+            result["student"] = get_student_by_roll(safe_roll)
+        return jsonify(result)
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ImportError as exc:
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Could not reconstruct face: {exc}"}), 500
 
 
 if __name__ == "__main__":

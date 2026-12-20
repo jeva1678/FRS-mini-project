@@ -661,6 +661,72 @@ class EigenfaceEngine:
             "eigenvalues": eigenvalues_chart,
         }
 
+    def reconstruct_face(self, roll_no: str, k: int = 1) -> dict[str, Any]:
+        """Reconstruct a student's 100x100 face using the top-k eigenvectors: x_hat = mu + sum(w_i * u_i)."""
+        import numpy as np
+
+        safe_roll = sanitize_roll_no(roll_no)
+        model = self._load_model()
+        if model is None:
+            self.retrain_from_dataset()
+            model = self._load_model()
+        if model is None:
+            return {
+                "trained": False,
+                "error": "No trained Eigenfaces model yet. Enroll at least one student to compute PCA.",
+            }
+
+        student_dir = resolve_student_dir(safe_roll)
+        png_files = sorted(student_dir.glob("*.png"))
+        if not png_files:
+            raise FileNotFoundError(f"No enrolled face samples found for {safe_roll}.")
+
+        gray_img = self._decode_grayscale(png_files[0].read_bytes())
+        orig_u8, _, x_vec = self._normalize_pil_to_vector(gray_img)
+
+        if "eigenfaces" in model:
+            mean_face_vec = np.asarray(model["mean_face"], dtype=np.float64)
+            basis_matrix = np.asarray(model["eigenfaces"], dtype=np.float64)
+            raw_eigvals = np.asarray(model["eigenvalues"], dtype=np.float64)
+            total_var = float(model.get("total_variance") or np.sum(raw_eigvals) or 1.0)
+        else:
+            pca = model["pca"]
+            mean_face_vec = np.asarray(pca.mean_, dtype=np.float64)
+            basis_matrix = np.asarray(pca.components_.T, dtype=np.float64)
+            raw_eigvals = np.asarray(pca.explained_variance_, dtype=np.float64)
+            total_var = float(np.sum(raw_eigvals) or 1.0)
+
+        max_k = int(basis_matrix.shape[1])
+        if max_k < 1:
+            return {
+                "trained": False,
+                "error": "Trained PCA model has 0 components.",
+            }
+
+        k_clamped = max(1, min(int(k), max_k))
+        u_k = basis_matrix[:, :k_clamped]
+        diff = x_vec - mean_face_vec
+        weights = u_k.T @ diff
+        x_hat = mean_face_vec + (u_k @ weights)
+
+        error_l2 = float(np.linalg.norm(x_vec - x_hat))
+        cum_var = float(np.sum(raw_eigvals[:k_clamped])) / total_var if total_var > 0 else 0.0
+        cum_var_pct = min(100.0, round(cum_var * 100.0, 2))
+
+        recon_u8 = np.clip(x_hat, 0, 255).reshape(self.image_size[1], self.image_size[0]).astype(np.uint8)
+
+        return {
+            "trained": True,
+            "roll_number": safe_roll,
+            "k": k_clamped,
+            "requested_k": int(k),
+            "n_components": max_k,
+            "original_b64": self._encode_grayscale_png_b64(orig_u8),
+            "reconstructed_b64": self._encode_grayscale_png_b64(recon_u8),
+            "reconstruction_error": round(error_l2, 2),
+            "cumulative_variance_pct": cum_var_pct,
+        }
+
     def recognize_faces(
         self,
         data_url: str,
