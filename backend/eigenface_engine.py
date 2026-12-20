@@ -697,8 +697,8 @@ class EigenfaceEngine:
         min_dist = float(dists[best_idx])
         best_label = str(train_labels[best_idx])
 
-        matched = min_dist <= threshold
         confidence = max(0.0, min(99.9, 100.0 * math.exp(-min_dist / (threshold * 1.15))))
+        matched = bool(confidence >= 35.0 or min_dist <= threshold)
 
         return {
             "model_trained": True,
@@ -716,6 +716,7 @@ class EigenfaceEngine:
                     },
                     "matched": matched,
                     "roll_no": best_label if matched else None,
+                    "roll_number": best_label if matched else None,
                     "distance": round(min_dist, 2),
                     "threshold": round(threshold, 2),
                     "confidence": round(confidence, 1),

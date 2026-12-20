@@ -1483,10 +1483,39 @@ async function runAttendanceTick() {
         `Face Space: awaiting face · Threshold: ${res.threshold} · Eigenfaces: ${res.n_components}`;
     }
 
-    // Handle newly marked attendance records
-    if (Array.isArray(res.newly_marked) && res.newly_marked.length > 0) {
-      upsertLocalAttendanceRecords(res.newly_marked, true);
-      res.newly_marked.forEach((rec) => {
+    // Handle newly marked attendance records (with fallback /api/attendance/mark if verified & matched)
+    let newlyMarked = Array.isArray(res.newly_marked) ? res.newly_marked : [];
+    if (
+      newlyMarked.length === 0 &&
+      window.livenessVerified &&
+      faces.length > 0 &&
+      faces[0].matched &&
+      faces[0].student_id &&
+      !faces[0].already_marked &&
+      !faces[0].target_mismatch
+    ) {
+      try {
+        const markRes = await apiFetch("/api/attendance/mark", {
+          method: "POST",
+          body: JSON.stringify({
+            student_id: faces[0].student_id,
+            roll_no: faces[0].roll_no || faces[0].roll_number || "",
+            confidence: faces[0].confidence,
+            status: "Present",
+          }),
+        });
+        if (markRes?.record) {
+          newlyMarked = [markRes.record];
+          faces[0].marked_now = true;
+          faces[0].already_marked = true;
+          if (markRes.summary) res.summary = markRes.summary;
+        }
+      } catch (_) {}
+    }
+
+    if (newlyMarked.length > 0) {
+      upsertLocalAttendanceRecords(newlyMarked, true);
+      newlyMarked.forEach((rec) => {
         const roll = rec.roll_no || rec.roll_number || "";
         showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%`);
         appendSessionLog(

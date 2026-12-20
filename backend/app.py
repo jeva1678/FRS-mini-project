@@ -819,6 +819,7 @@ def api_attendance_recognize():
             continue
 
         face["student_id"] = student["id"]
+        face["roll_number"] = student["roll_no"]
         face["name"] = student["name"]
         face["section"] = student.get("section", "")
 
