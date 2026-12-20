@@ -422,16 +422,78 @@ enrollStartCamBtn?.addEventListener("click", startEnrollCamera);
 enrollStopCamBtn?.addEventListener("click", stopEnrollCamera);
 
 // ---------------------------------------------------------------------------
-// Capture & Enroll Workflow (20 Aligned Samples + Auto PCA Retrain)
+// Two-Step Enrollment Workflow
+// Step 1: Save Student Details (Pending Face Enrollment)
+// Step 2: Select Student & Capture 20 Aligned Samples + Auto PCA Retrain
 // ---------------------------------------------------------------------------
 
 document.getElementById("enroll-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (isEnrolling) return;
 
   const nameInput = document.getElementById("stu-name");
   const rollInput = document.getElementById("stu-roll");
   const sectionInput = document.getElementById("stu-section");
+  const saveBtn = document.getElementById("save-student-btn");
+  const saveSpinner = document.getElementById("save-student-spinner");
+  const saveLabel = document.getElementById("save-student-label");
+
+  const name = nameInput.value.trim();
+  const rollNo = rollInput.value.trim().toUpperCase();
+  const section = sectionInput.value.trim().toUpperCase();
+
+  if (name.length < 2) {
+    showToast("Student name must be at least 2 characters.", "error");
+    return;
+  }
+  if (!rollNo || !section) {
+    showToast("Roll number and section are required.", "error");
+    return;
+  }
+
+  saveBtn.disabled = true;
+  saveSpinner?.classList.remove("hidden");
+  if (saveLabel) saveLabel.textContent = "Saving…";
+
+  try {
+    const res = await apiFetch("/api/students", {
+      method: "POST",
+      body: JSON.stringify({ name, roll_no: rollNo, section }),
+    });
+    const saved = res.student;
+    nameInput.value = "";
+    rollInput.value = "";
+    sectionInput.value = "";
+
+    showToast(`Saved ${saved.name} (${saved.roll_no}) — Pending Face Enrollment.`);
+    await loadStudents();
+
+    const enrollSelect = document.getElementById("enroll-student-select");
+    if (enrollSelect && saved?.roll_no) {
+      enrollSelect.value = saved.roll_no;
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    saveBtn.disabled = false;
+    saveSpinner?.classList.add("hidden");
+    if (saveLabel) saveLabel.textContent = "Save Student";
+  }
+});
+
+document.getElementById("capture-enroll-btn")?.addEventListener("click", async () => {
+  if (isEnrolling) return;
+
+  const enrollSelect = document.getElementById("enroll-student-select");
+  const selectedOpt = enrollSelect?.selectedOptions?.[0];
+  const rollNo = enrollSelect?.value?.trim().toUpperCase() || "";
+  const name = selectedOpt?.dataset?.name || "";
+  const section = selectedOpt?.dataset?.section || "";
+
+  if (!rollNo) {
+    showToast("Please select a saved student from the dropdown first.", "error");
+    return;
+  }
+
   const submitBtn = document.getElementById("capture-enroll-btn");
   const submitLabel = document.getElementById("capture-enroll-label");
   const progressCard = document.getElementById("enroll-progress-card");
@@ -441,39 +503,22 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
   const mathTelemetry = document.getElementById("enroll-math-telemetry");
   const resultCard = document.getElementById("enroll-result-card");
 
-  const name = nameInput.value.trim();
-  const rollNo = rollInput.value.trim().toUpperCase();
-  const section = sectionInput.value.trim().toUpperCase();
-
   resultCard.classList.add("hidden");
   resultCard.innerHTML = "";
 
-  // 1. Validate inputs & roll number uniqueness BEFORE starting webcam capture
-  try {
-    const validated = await apiFetch("/api/enroll/validate", {
-      method: "POST",
-      body: JSON.stringify({ name, roll_no: rollNo, section }),
-    });
-    rollInput.value = validated.roll_no;
-    sectionInput.value = validated.section;
-  } catch (err) {
-    showToast(err.message, "error");
-    return;
-  }
-
-  // 2. Ensure webcam is running
+  // 1. Ensure webcam is running
   const camOk = await startEnrollCamera();
   if (!camOk) return;
   await sleep(300);
 
-  // 3. Begin 20-sample guided capture loop
+  // 2. Begin 20-sample guided capture loop for selected student
   isEnrolling = true;
   stopHaarDetectionLoop();
   initFilmstrip(true);
   progressCard.classList.remove("hidden");
   progressBar.style.width = "0%";
   sampleCounter.textContent = `0 / ${TOTAL_ENROLL_SAMPLES}`;
-  stageLabel.textContent = "Capturing & preprocessing aligned face samples…";
+  stageLabel.textContent = `Capturing face samples for ${name || rollNo}…`;
   submitBtn.disabled = true;
   document.getElementById("capture-enroll-spinner")?.classList.remove("hidden");
   document.getElementById("capture-enroll-icon")?.classList.add("hidden");
@@ -556,8 +601,8 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
       method: "POST",
       body: JSON.stringify({
         name,
-        roll_no: rollInput.value.trim().toUpperCase(),
-        section: sectionInput.value.trim().toUpperCase(),
+        roll_no: rollNo,
+        section,
         samples: collectedSamples,
       }),
     });
@@ -577,11 +622,9 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
     `;
     resultCard.classList.remove("hidden");
 
-    nameInput.value = "";
-    rollInput.value = "";
-    sectionInput.value = "";
     showToast(`Enrolled ${enrolled.student.name} & retrained Eigenfaces model.`);
-    loadStudents();
+    await loadStudents();
+    if (enrollSelect) enrollSelect.value = enrolled.student.roll_no;
   } catch (err) {
     stageLabel.textContent = "Enrollment interrupted";
     setHaarBadge("error", "Capture Stopped");
@@ -591,7 +634,7 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
     submitBtn.disabled = false;
     document.getElementById("capture-enroll-spinner")?.classList.add("hidden");
     document.getElementById("capture-enroll-icon")?.classList.remove("hidden");
-    submitLabel.textContent = "Capture & Enroll";
+    submitLabel.textContent = "Enroll Selected Student";
     if (enrollCameraStream) startHaarDetectionLoop();
   }
 });
@@ -606,11 +649,12 @@ async function loadStudents() {
   const select = document.getElementById("manual-student-select");
   const overrideSelect = document.getElementById("override-student-select");
   const labSelect = document.getElementById("lab-student-select");
+  const enrollSelect = document.getElementById("enroll-student-select");
 
   try {
     const data = await apiFetch("/api/students");
     const students = data.students || [];
-    countLabel.textContent = `${students.length} student${students.length === 1 ? "" : "s"} enrolled`;
+    countLabel.textContent = `${students.length} student${students.length === 1 ? "" : "s"} saved`;
 
     const optionsHtml =
       `<option value="">Select enrolled student…</option>` +
@@ -623,6 +667,21 @@ async function loadStudents() {
 
     if (select) select.innerHTML = optionsHtml;
     if (overrideSelect) overrideSelect.innerHTML = optionsHtml;
+    if (enrollSelect) {
+      const prevEnroll = enrollSelect.value;
+      enrollSelect.innerHTML =
+        `<option value="">Select Student to Enroll…</option>` +
+        students
+          .map((s) => {
+            const count = Number(s.sample_count || 0);
+            const statusText = count > 0 ? `Enrolled (${count} samples)` : "Pending";
+            return `<option value="${escapeHtml(s.roll_no)}" data-name="${escapeHtml(s.name)}" data-section="${escapeHtml(s.section || "")}">${escapeHtml(s.name)} (${escapeHtml(s.roll_no)}) — ${statusText}</option>`;
+          })
+          .join("");
+      if (prevEnroll && students.some((s) => s.roll_no === prevEnroll)) {
+        enrollSelect.value = prevEnroll;
+      }
+    }
     if (labSelect) {
       const prev = labSelect.value;
       labSelect.innerHTML =
@@ -649,17 +708,18 @@ async function loadStudents() {
     }
 
     tbody.innerHTML = students
-      .map(
-        (s) => `
+      .map((s) => {
+        const count = Number(s.sample_count || 0);
+        const statusBadge =
+          count > 0
+            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">Enrolled (${count})</span>`
+            : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+        return `
         <tr class="hover:bg-slate-800/40">
           <td class="px-4 py-3 font-mono-math text-xs text-indigo-300">${escapeHtml(s.roll_no)}</td>
           <td class="px-4 py-3 font-medium text-white">${escapeHtml(s.name)}</td>
           <td class="px-4 py-3 font-mono-math text-xs text-sky-300">${escapeHtml(s.section || "—")}</td>
-          <td class="px-4 py-3">
-            <span class="rounded-full bg-slate-800 px-2.5 py-0.5 font-mono-math text-xs text-slate-200 ring-1 ring-slate-700">
-              ${Number(s.sample_count || 0)}
-            </span>
-          </td>
+          <td class="px-4 py-3">${statusBadge}</td>
           <td class="px-4 py-3 text-xs text-slate-400">${escapeHtml(s.created_at || "")}</td>
           <td class="px-4 py-3 text-right">
             <button
@@ -670,8 +730,8 @@ async function loadStudents() {
               Remove
             </button>
           </td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
 
     tbody.querySelectorAll("[data-delete-student]").forEach((btn) => {

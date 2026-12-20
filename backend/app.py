@@ -43,6 +43,7 @@ from backend.database import (  # noqa: E402
     save_model_meta,
     set_attendance_status,
     update_attendance_status_by_id,
+    update_student_sample_count,
     verify_teacher,
 )
 from backend.eigenface_engine import (  # noqa: E402
@@ -430,8 +431,10 @@ def api_enroll_complete():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    if get_student_by_roll(safe_roll) is not None:
-        return jsonify({"error": f"Roll number '{safe_roll}' is already enrolled."}), 409
+    existing_student = get_student_by_roll(safe_roll)
+    if existing_student is not None:
+        name = name or existing_student["name"]
+        section = section or existing_student.get("section", "")
 
     # 1. Save processed 100x100 matrices & flattened vectors to /dataset/<roll_no>/
     try:
@@ -441,17 +444,22 @@ def api_enroll_complete():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    # 2. Insert student metadata into SQLite (clean up dataset folder on DB failure)
+    # 2. Persist or update student metadata in SQLite
     try:
-        student = add_student(
-            roll_no=safe_roll,
-            name=name,
-            section=section,
-            department="Mathematics",
-            sample_count=dataset_info["saved_count"],
-        )
+        if existing_student is not None:
+            update_student_sample_count(existing_student["id"], dataset_info["saved_count"])
+            student = get_student_by_roll(safe_roll)
+        else:
+            student = add_student(
+                roll_no=safe_roll,
+                name=name,
+                section=section,
+                department="Mathematics",
+                sample_count=dataset_info["saved_count"],
+            )
     except ValueError as exc:
-        engine.delete_student_samples(safe_roll)
+        if existing_student is None:
+            engine.delete_student_samples(safe_roll)
         return jsonify({"error": str(exc)}), 409
 
     # 3. Automatically retrain the Eigenfaces (PCA) model
