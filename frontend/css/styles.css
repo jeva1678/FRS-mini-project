@@ -185,3 +185,87 @@ a:hover > .frs-logo-wrap {
 #dashboard-main input::placeholder {
   color: #94a3b8 !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Print / Save as PDF — A4 Attendance Report
+   --------------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #bg-matrix-grid,
+  #sidebar,
+  #sidebar-backdrop,
+  header,
+  #toast-container,
+  .no-print {
+    display: none !important;
+  }
+
+  #dashboard-main {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .print-only-header {
+    display: block !important;
+    margin-bottom: 14px !important;
+  }
+
+  .print-table-card {
+    border: none !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .print-table-wrap {
+    overflow: visible !important;
+    border: none !important;
+    margin-top: 0 !important;
+  }
+
+  #review-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10.5px !important;
+    table-layout: auto !important;
+  }
+
+  #review-table th,
+  #review-table td {
+    border: 1px solid #cbd5e1 !important;
+    padding: 5px 7px !important;
+    color: #0f172a !important;
+    white-space: nowrap;
+  }
+
+  #review-table td:nth-child(4) {
+    white-space: normal;
+  }
+
+  #review-table thead th {
+    background-color: #f1f5f9 !important;
+    color: #1e293b !important;
+    font-size: 9.5px !important;
+    font-weight: 700 !important;
+  }
+
+  /* Hide the interactive Override toggle switch column in print */
+  #review-table th:last-child,
+  #review-table td:last-child {
+    display: none !important;
+  }
+}

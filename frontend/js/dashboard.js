@@ -1162,6 +1162,65 @@ const livenessProgressBar = document.getElementById("liveness-progress-bar");
 const nextChallengeBtn = document.getElementById("next-challenge-btn");
 const pcaTelemetryEl = document.getElementById("pca-live-telemetry");
 const sessionLogEl = document.getElementById("session-activity-log");
+const VOICE_STORAGE_KEY = "frs_voice_enabled";
+
+function isVoiceEnabled() {
+  try {
+    return localStorage.getItem(VOICE_STORAGE_KEY) !== "false";
+  } catch (_) {
+    return true;
+  }
+}
+
+function renderVoiceToggle() {
+  const btn = document.getElementById("voice-toggle-btn");
+  const label = document.getElementById("voice-toggle-label");
+  const iconOn = document.getElementById("voice-icon-on");
+  const iconOff = document.getElementById("voice-icon-off");
+  if (!btn) return;
+
+  const enabled = isVoiceEnabled();
+  btn.setAttribute("aria-pressed", String(enabled));
+  if (label) label.textContent = enabled ? "Voice: On" : "Voice: Off";
+  iconOn?.classList.toggle("hidden", !enabled);
+  iconOff?.classList.toggle("hidden", enabled);
+  btn.className = enabled
+    ? "inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+    : "inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:bg-slate-800 hover:text-slate-200";
+}
+
+function speakAttendanceConfirmation(studentName) {
+  if (!isVoiceEnabled() || !studentName) return;
+  try {
+    if (
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window) ||
+      typeof window.SpeechSynthesisUtterance !== "function"
+    ) {
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(`Attendance marked for ${studentName}`);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    window.speechSynthesis.speak(utterance);
+  } catch (_) {
+    // Ignore speechSynthesis errors on unsupported browsers
+  }
+}
+
+document.getElementById("voice-toggle-btn")?.addEventListener("click", () => {
+  const next = !isVoiceEnabled();
+  try {
+    localStorage.setItem(VOICE_STORAGE_KEY, String(next));
+  } catch (_) {}
+  if (!next) {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch (_) {}
+  }
+  renderVoiceToggle();
+});
 
 const attendanceCanvas = document.createElement("canvas");
 
@@ -1395,31 +1454,37 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
     const w = b.w * scale;
     const h = b.h * scale;
 
+    const distNum = Number(face.distance ?? 0);
+    const threshNum = Number(face.threshold ?? 0);
+    const distStr = Number.isFinite(distNum) ? distNum.toFixed(2) : "—";
+    const threshStr = Number.isFinite(threshNum) ? threshNum.toFixed(2) : "—";
+    const cmpOp = distNum <= threshNum ? "<" : ">";
+
     let stroke = "#f43f5e"; // Unknown (rose)
     let pillBg = "rgba(244, 63, 94, 0.92)";
     let pillText = "#fff1f2";
     let line1 = "Unknown Face";
-    let line2 = `d=${face.distance} > ${face.threshold}`;
+    let line2 = `Unknown · d = ${distStr} > ${threshStr}`;
 
     if (face.target_mismatch) {
       stroke = "#f59e0b"; // Amber (Wrong student for Single Student verification)
       pillBg = "rgba(245, 158, 11, 0.94)";
       pillText = "#451a03";
       line1 = `Mismatch: ${face.name} (${face.roll_no})`;
-      line2 = `Expected ${face.expected_roll_no} · Not Marked`;
+      line2 = `d = ${distStr} · Expected ${face.expected_roll_no}`;
     } else if (face.matched) {
       if (face.marked_now || face.already_marked) {
         stroke = "#34d399"; // Emerald (Marked / Present)
         pillBg = "rgba(16, 185, 129, 0.92)";
         pillText = "#022c22";
-        line1 = `${face.name} (${face.roll_no})`;
-        line2 = `${Number(face.confidence).toFixed(1)}% · ${face.marked_now ? "Marked Present" : "Already Present"}`;
+        line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
+        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · ${face.marked_now ? "Marked Present" : "Already Present"}`;
       } else {
         stroke = "#38bdf8"; // Sky (Matched, awaiting liveness)
         pillBg = "rgba(56, 189, 248, 0.92)";
         pillText = "#082f49";
-        line1 = `${face.name} (${face.roll_no})`;
-        line2 = `${Number(face.confidence).toFixed(1)}% · Verify Liveness`;
+        line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
+        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · Verify Liveness`;
       }
     }
 
@@ -1589,11 +1654,15 @@ async function runAttendanceTick() {
       upsertLocalAttendanceRecords(newlyMarked, true);
       newlyMarked.forEach((rec) => {
         const roll = rec.roll_no || rec.roll_number || "";
-        showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%`);
+        const distVal = rec.distance ?? faces[0]?.distance ?? res.distance;
+        const distSuffix =
+          distVal !== undefined && distVal !== null ? ` · d = ${Number(distVal).toFixed(2)}` : "";
+        showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`);
         appendSessionLog(
-          `${rec.name} (${roll}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%`,
+          `${rec.name} (${roll}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`,
           "marked"
         );
+        speakAttendanceConfirmation(rec.name);
       });
       if (res.summary) renderReviewSummary(res.summary);
       renderTodayAttendanceList(getTodayLocalAttendance());
@@ -1601,7 +1670,12 @@ async function runAttendanceTick() {
       faces.forEach((f) => {
         if (f.matched && f.already_marked && !f.marked_now && !seenAlreadyMarked.has(f.roll_no)) {
           seenAlreadyMarked.add(f.roll_no);
-          appendSessionLog(`${f.name} (${f.roll_no}) already marked today (duplicate prevented)`, "dup");
+          const distSuffix =
+            f.distance !== undefined && f.distance !== null ? ` · d = ${Number(f.distance).toFixed(2)}` : "";
+          appendSessionLog(
+            `${f.name} (${f.roll_no}) already marked today · ${Number(f.confidence || 0).toFixed(1)}%${distSuffix}`,
+            "dup"
+          );
         }
       });
     }
@@ -1817,11 +1891,20 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
       }),
     });
     if (res.record) {
+      const recRoll = String(res.record.roll_no || res.record.roll_number || "").toUpperCase();
+      const alreadyPresentToday = getTodayLocalAttendance().some(
+        (r) =>
+          String(r.roll_no || r.roll_number || "").toUpperCase() === recRoll &&
+          r.status === "Present"
+      );
       upsertLocalAttendanceRecords([res.record], true);
       appendSessionLog(
         `${res.record.name} (${res.record.roll_no}) marked Present · Manual`,
         "marked"
       );
+      if (!alreadyPresentToday) {
+        speakAttendanceConfirmation(res.record.name);
+      }
     }
     showToast("Attendance marked Present.");
     if (res.summary) renderReviewSummary(res.summary);
@@ -2180,6 +2263,51 @@ function csvCell(value) {
   }
   return text;
 }
+
+document.getElementById("print-report-btn")?.addEventListener("click", () => {
+  const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
+  const dateVal = document.getElementById("review-date")?.value || "";
+  const startVal = document.getElementById("review-start-date")?.value || "";
+  const endVal = document.getElementById("review-end-date")?.value || "";
+  const searchVal = (document.getElementById("review-search")?.value || "").trim();
+
+  let rangeText = "All Recorded Dates";
+  if (dateVal) {
+    rangeText = `Date: ${dateVal}`;
+  } else if (startVal && endVal) {
+    rangeText = `${startVal} to ${endVal}`;
+  } else if (startVal) {
+    rangeText = `From ${startVal}`;
+  } else if (endVal) {
+    rangeText = `Up to ${endVal}`;
+  }
+  if (searchVal) {
+    rangeText += ` · Filter: "${searchVal}"`;
+  }
+
+  const enrolledNum = Number(document.getElementById("rev-kpi-total")?.textContent || 0);
+  const presentCount = records.filter((r) => String(r.status || "").toLowerCase() === "present").length;
+  const pct =
+    !startVal && !endVal && enrolledNum > 0 && records.length <= enrolledNum
+      ? Math.min(100, (presentCount / enrolledNum) * 100)
+      : records.length > 0
+        ? (presentCount / records.length) * 100
+        : 0;
+
+  const rangeEl = document.getElementById("print-date-range");
+  const genEl = document.getElementById("print-generated-at");
+  const enrolledEl = document.getElementById("print-kpi-enrolled");
+  const presentEl = document.getElementById("print-kpi-present");
+  const pctEl = document.getElementById("print-kpi-pct");
+
+  if (rangeEl) rangeEl.textContent = rangeText;
+  if (genEl) genEl.textContent = new Date().toLocaleString();
+  if (enrolledEl) enrolledEl.textContent = String(enrolledNum);
+  if (presentEl) presentEl.textContent = String(presentCount);
+  if (pctEl) pctEl.textContent = `${pct.toFixed(1)}%`;
+
+  window.print();
+});
 
 document.getElementById("export-csv-btn")?.addEventListener("click", () => {
   const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
@@ -2997,6 +3125,7 @@ document.getElementById("backup-import-input")?.addEventListener("change", (even
 
 document.addEventListener("DOMContentLoaded", () => {
   initFilmstrip();
+  renderVoiceToggle();
   loadTeacherProfile();
   const initialTab = window.location.hash.replace("#", "") || "enroll";
   activateTab(initialTab);

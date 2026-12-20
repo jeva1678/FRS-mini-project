@@ -811,6 +811,7 @@ def api_attendance_next_challenge():
     return jsonify({"ok": True, **refreshed})
 
 
+@app.post("/api/recognize")
 @app.post("/api/attendance/recognize")
 @login_required_api
 def api_attendance_recognize():
@@ -892,11 +893,21 @@ def api_attendance_recognize():
                     status="Present",
                 )
                 record.setdefault("roll_number", record.get("roll_no", ""))
+                record["distance"] = face.get("distance")
+                record["threshold"] = face.get("threshold")
                 face["marked_now"] = True
                 face["already_marked"] = True
                 newly_marked.append(record)
             except ValueError:
                 face["already_marked"] = True
+
+    if primary_face is not None:
+        rec_result["matched"] = primary_face.get("matched", False)
+        rec_result["name"] = primary_face.get("name", "Unknown")
+        rec_result["roll_number"] = primary_face.get("roll_number")
+        rec_result["confidence"] = primary_face.get("confidence", 0.0)
+        rec_result["distance"] = primary_face.get("distance")
+        rec_result["threshold"] = primary_face.get("threshold", rec_result.get("threshold"))
 
     rec_result["liveness"] = liveness_state
     rec_result["newly_marked"] = newly_marked

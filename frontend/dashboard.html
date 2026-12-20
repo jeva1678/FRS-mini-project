@@ -450,6 +450,21 @@
                     <p class="text-xs text-slate-400">PCA Face Space projection + Euclidean distance matching</p>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      id="voice-toggle-btn"
+                      type="button"
+                      aria-pressed="true"
+                      title="Toggle voice confirmation"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+                    >
+                      <svg id="voice-icon-on" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+                      </svg>
+                      <svg id="voice-icon-off" class="hidden h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+                      </svg>
+                      <span id="voice-toggle-label">Voice: On</span>
+                    </button>
                     <select
                       id="liveness-mode-select"
                       aria-label="Verification mode"
@@ -636,8 +651,38 @@
 
         <!-- TAB 3: REVIEW ATTENDANCE -->
         <section id="panel-review" class="tab-panel hidden space-y-6 pt-4">
+          <!-- Print-Only Report Header -->
+          <div id="print-report-header" class="print-only-header hidden">
+            <div class="border-b-2 border-slate-800 pb-3">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <h1 class="text-xl font-bold text-slate-900">FRS — Eigenface Attendance Report</h1>
+                  <p class="text-sm font-medium text-slate-600">Department of Mathematics</p>
+                </div>
+                <div class="text-right text-xs text-slate-600">
+                  <p><strong>Date Filter:</strong> <span id="print-date-range">All Recorded Dates</span></p>
+                  <p><strong>Generated:</strong> <span id="print-generated-at">—</span></p>
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 grid grid-cols-3 gap-3">
+              <div class="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Total Enrolled</p>
+                <p id="print-kpi-enrolled" class="font-mono-math text-lg font-bold text-slate-900">0</p>
+              </div>
+              <div class="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Present Count</p>
+                <p id="print-kpi-present" class="font-mono-math text-lg font-bold text-emerald-700">0</p>
+              </div>
+              <div class="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Attendance %</p>
+                <p id="print-kpi-pct" class="font-mono-math text-lg font-bold text-indigo-700">0.0%</p>
+              </div>
+            </div>
+          </div>
+
           <!-- KPI Summary Cards -->
-          <div class="grid gap-4 sm:grid-cols-3">
+          <div class="no-print grid gap-4 sm:grid-cols-3">
             <div class="rounded-2xl border border-slate-800 bg-slate-900/75 p-5">
               <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Total Enrolled Students
@@ -674,7 +719,7 @@
           <!-- At-Risk (< 75%) Red Watchlist -->
           <div
             id="below75-panel"
-            class="hidden rounded-2xl border border-rose-500/35 bg-rose-950/25 p-5"
+            class="no-print hidden rounded-2xl border border-rose-500/35 bg-rose-950/25 p-5"
           >
             <div class="flex items-center justify-between gap-3">
               <div>
@@ -686,8 +731,8 @@
           </div>
 
           <!-- Filters, Export & Table Card -->
-          <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-            <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="print-table-card rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+            <div class="no-print flex flex-wrap items-end justify-between gap-4">
               <div class="flex flex-wrap items-end gap-3">
                 <div>
                   <label for="review-date" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -746,22 +791,34 @@
                 </button>
               </div>
 
-              <button
-                id="export-csv-btn"
-                type="button"
-                class="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
-              >
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
-                </svg>
-                Download CSV Report
-              </button>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button
+                  id="print-report-btn"
+                  type="button"
+                  class="inline-flex items-center gap-2 rounded-xl border border-indigo-500/35 bg-indigo-500/15 px-4 py-2 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/25"
+                >
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z" />
+                  </svg>
+                  Print / Save as PDF
+                </button>
+                <button
+                  id="export-csv-btn"
+                  type="button"
+                  class="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                  </svg>
+                  Download CSV Report
+                </button>
+              </div>
             </div>
 
             <!-- Manual Override Add / Edit Strip -->
             <form
               id="review-override-form"
-              class="mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+              class="no-print mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
             >
               <div class="min-w-[180px] flex-1">
                 <label for="override-student-select" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -806,13 +863,13 @@
               </button>
             </form>
 
-            <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+            <div class="no-print mt-4 flex items-center justify-between text-xs text-slate-400">
               <p id="review-count-label">0 records</p>
               <p class="text-slate-500">Click the toggle switch on any row to override Present / Absent</p>
             </div>
 
-            <div class="mt-3 overflow-x-auto rounded-xl border border-slate-800">
-              <table class="w-full text-left text-sm">
+            <div class="print-table-wrap mt-3 overflow-x-auto rounded-xl border border-slate-800">
+              <table id="review-table" class="w-full text-left text-sm">
                 <thead class="border-b border-slate-800 bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
                   <tr>
                     <th class="px-4 py-3">Date</th>
