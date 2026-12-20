@@ -208,8 +208,65 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
+  const FX_STORAGE_KEY = "frs_bg3d_enabled";
+  let fxEnabled = true;
+  try {
+    const stored = localStorage.getItem(FX_STORAGE_KEY);
+    if (stored === "0" || stored === "false") fxEnabled = false;
+  } catch (_) {}
+
   let rafId = null;
-  let paused = document.hidden;
+  let paused = document.hidden || !fxEnabled;
+
+  function syncToggleButtons() {
+    document.querySelectorAll("[data-toggle-3d-fx]").forEach((btn) => {
+      btn.textContent = fxEnabled ? "3D FX: On" : "3D FX: Off";
+      btn.setAttribute("aria-pressed", fxEnabled ? "true" : "false");
+      if (fxEnabled) {
+        btn.className =
+          "inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100";
+      } else {
+        btn.className =
+          "inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200";
+      }
+    });
+  }
+
+  function applyFxState() {
+    canvas.style.display = fxEnabled ? "block" : "none";
+    paused = document.hidden || !fxEnabled;
+    if (paused && rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else if (!paused && rafId === null) {
+      animate();
+    }
+    syncToggleButtons();
+  }
+
+  function setBg3dEnabled(enabled) {
+    fxEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem(FX_STORAGE_KEY, fxEnabled ? "1" : "0");
+    } catch (_) {}
+    applyFxState();
+  }
+
+  function toggleBg3d() {
+    setBg3dEnabled(!fxEnabled);
+    return fxEnabled;
+  }
+
+  window.isBg3dEnabled = () => fxEnabled;
+  window.setBg3dEnabled = setBg3dEnabled;
+  window.toggleBg3d = toggleBg3d;
+
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest?.("[data-toggle-3d-fx]");
+    if (btn) {
+      toggleBg3d();
+    }
+  });
 
   function animate() {
     if (paused) {
@@ -328,13 +385,14 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    paused = document.hidden;
-    if (!paused && rafId === null) {
+    paused = document.hidden || !fxEnabled;
+    if (paused && rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else if (!paused && rafId === null) {
       animate();
     }
   });
 
-  if (!paused) {
-    animate();
-  }
+  applyFxState();
 })();

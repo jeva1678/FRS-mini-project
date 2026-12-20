@@ -64,11 +64,18 @@ a:hover > .frs-logo-wrap {
 /* ---------------------------------------------------------------------------
    Light Academic Dashboard Surface (#dashboard-main)
    --------------------------------------------------------------------------- */
+#dashboard-main {
+  position: relative;
+  z-index: 10;
+}
+
 #dashboard-main .bg-slate-900\/70,
 #dashboard-main .bg-slate-900\/75,
 #dashboard-main .bg-slate-900\/60,
 #dashboard-main .bg-slate-900\/90 {
-  background-color: #ffffff !important;
+  background-color: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
 }
 
@@ -77,16 +84,16 @@ a:hover > .frs-logo-wrap {
 #dashboard-main .bg-slate-950\/70,
 #dashboard-main .bg-slate-950\/60,
 #dashboard-main .bg-slate-950\/50 {
-  background-color: #f8fafc !important;
+  background-color: rgba(248, 250, 252, 0.82) !important;
 }
 
 #dashboard-main .bg-slate-950:not(.camera-stage) {
-  background-color: #ffffff !important;
+  background-color: rgba(255, 255, 255, 0.9) !important;
   color: #0f172a !important;
 }
 
 #dashboard-main .bg-slate-900:not(.camera-icon-bg) {
-  background-color: #f8fafc !important;
+  background-color: rgba(248, 250, 252, 0.88) !important;
 }
 
 #dashboard-main .border-slate-800,
@@ -95,7 +102,7 @@ a:hover > .frs-logo-wrap {
 #dashboard-main .border-slate-800\/70,
 #dashboard-main .border-slate-700,
 #dashboard-main .border-slate-700\/80 {
-  border-color: #e2e8f0 !important;
+  border-color: rgba(226, 232, 240, 0.8) !important;
 }
 
 #dashboard-main .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
