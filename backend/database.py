@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import Any
 from werkzeug.security import check_password_hash, generate_password_hash
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MODELS_DIR = PROJECT_ROOT / "models"
+_IS_VERCEL = bool(os.environ.get("VERCEL"))
+MODELS_DIR = Path("/tmp/frs/models") if _IS_VERCEL else PROJECT_ROOT / "models"
 DB_PATH = MODELS_DIR / "frs.db"
 
 DEFAULT_ADMIN_USERNAME = "admin"

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import base64
 import math
+import os
 import pickle
 import re
 import shutil
@@ -45,9 +46,18 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATASET_DIR = PROJECT_ROOT / "dataset"
-MODELS_DIR = PROJECT_ROOT / "models"
+_IS_VERCEL = bool(os.environ.get("VERCEL"))
+DATASET_DIR = Path("/tmp/frs/dataset") if _IS_VERCEL else PROJECT_ROOT / "dataset"
+MODELS_DIR = Path("/tmp/frs/models") if _IS_VERCEL else PROJECT_ROOT / "models"
 MODEL_FILE = MODELS_DIR / "eigenface_model.pkl"
+
+
+def _display_path(path: Path) -> str:
+    """Return path relative to PROJECT_ROOT when possible, else POSIX path."""
+    try:
+        return path.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SAFE_ROLL_PATTERN = re.compile(r"^[A-Z0-9_-]{1,40}$")
@@ -201,7 +211,7 @@ class EigenfaceEngine:
 
         return {
             "trained": model_exists,
-            "model_path": self.model_path.relative_to(PROJECT_ROOT).as_posix(),
+            "model_path": _display_path(self.model_path),
             "image_size": f"{self.image_size[0]}x{self.image_size[1]}",
             "vector_dim": int(self.image_size[0] * self.image_size[1]),
             "n_components": model_meta.get("active_components") or self.n_components,
@@ -437,7 +447,7 @@ class EigenfaceEngine:
 
         return {
             "roll_no": sanitize_roll_no(roll_no),
-            "dataset_path": student_dir.relative_to(PROJECT_ROOT).as_posix(),
+            "dataset_path": _display_path(student_dir),
             "saved_count": saved_count,
             "matrix_shape": [self.image_size[1], self.image_size[0]],
             "vectors_shape": [int(stacked.shape[0]), int(stacked.shape[1])],
@@ -621,7 +631,7 @@ class EigenfaceEngine:
             "explained_variance_ratio": explained_variance,
             "threshold": round(calibrated_threshold, 2),
             "top_eigenvalues": [round(float(v), 2) for v in selected_eigvals[:8]],
-            "model_path": self.model_path.relative_to(PROJECT_ROOT).as_posix(),
+            "model_path": _display_path(self.model_path),
         }
 
     def _encode_grayscale_png_b64(self, mat_u8) -> str:
