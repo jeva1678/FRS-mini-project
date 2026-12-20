@@ -12,8 +12,8 @@ const renderBadge = (el, ok, okText, warnText) => {
   if (!el) return;
   el.textContent = ok ? okText : warnText;
   el.className = ok
-    ? "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30"
-    : "inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30";
+    ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700"
+    : "inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700";
 };
 
 const renderServerPill = (online) => {
@@ -24,13 +24,13 @@ const renderServerPill = (online) => {
 
   if (online) {
     pill.className =
-      "inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300";
-    dot.className = "h-2 w-2 rounded-full bg-emerald-400";
+      "hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 sm:inline-flex";
+    dot.className = "h-2 w-2 rounded-full bg-emerald-500";
     label.textContent = "System Online";
   } else {
     pill.className =
-      "inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300";
-    dot.className = "h-2 w-2 rounded-full bg-amber-400";
+      "hidden items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 sm:inline-flex";
+    dot.className = "h-2 w-2 rounded-full bg-amber-500";
     label.textContent = "Preview Mode (Offline)";
   }
 };
@@ -50,18 +50,18 @@ const renderLibraries = (libraries = {}) => {
       const info = libraries[key];
       const installed = Boolean(info && info.installed);
       const badgeClass = installed
-        ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30"
-        : "bg-slate-700/60 text-slate-300 ring-slate-600/60";
+        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+        : "border border-slate-200 bg-slate-100 text-slate-600";
       const badgeText = installed
         ? info.version
           ? `v${info.version}`
           : "Ready"
-        : "Not installed";
+        : "Optional";
 
       return `
-        <div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-          <span class="text-sm font-medium text-slate-200">${label}</span>
-          <span class="rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${badgeClass}">${badgeText}</span>
+        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <span class="text-sm font-medium text-slate-700">${label}</span>
+          <span class="rounded-full px-2.5 py-0.5 text-xs font-medium ${badgeClass}">${badgeText}</span>
         </div>
       `;
     })

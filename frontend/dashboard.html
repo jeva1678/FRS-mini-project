@@ -229,20 +229,6 @@
                   </button>
                 </form>
               </div>
-
-              <!-- Preprocessing Pipeline Card -->
-              <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <p class="text-xs font-semibold uppercase tracking-wider text-indigo-300">
-                  Linear Preprocessing Pipeline
-                </p>
-                <ol class="mt-3 space-y-2 text-xs text-slate-400">
-                  <li><span class="font-mono-math text-slate-200">1.</span> OpenCV Haar Cascade frontal face detection</li>
-                  <li><span class="font-mono-math text-slate-200">2.</span> 2D affine eye-line rotation alignment (<code class="font-mono-math text-sky-300">R(θ)</code>)</li>
-                  <li><span class="font-mono-math text-slate-200">3.</span> Grayscale resize → standardized <code class="font-mono-math text-sky-300">100×100</code> matrix</li>
-                  <li><span class="font-mono-math text-slate-200">4.</span> CLAHE + affine brightness normalization (<code class="font-mono-math text-sky-300">[0, 255]</code>)</li>
-                  <li><span class="font-mono-math text-slate-200">5.</span> Flatten to <code class="font-mono-math text-emerald-300">ℝ¹⁰⁰⁰⁰</code> vector &amp; auto-retrain PCA</li>
-                </ol>
-              </div>
             </div>
 
             <!-- Step 2: Camera Face Enrollment + 20-Sample Filmstrip -->
@@ -337,24 +323,21 @@
                   <div class="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
                     <div
                       id="enroll-progress-bar"
-                      class="h-full w-0 rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400 transition-all duration-200"
+                      class="h-full w-0 rounded-full bg-indigo-600 transition-all duration-200"
                     ></div>
                   </div>
-                  <p id="enroll-math-telemetry" class="mt-2.5 font-mono-math text-[11px] text-slate-400">
-                    Matrix: 100×100 · Vector: 10,000-D · Alignment: awaiting frame
-                  </p>
                 </div>
 
-                <!-- PCA Retrain Confirmation Banner -->
+                <!-- Enrollment Confirmation Banner -->
                 <div
                   id="enroll-result-card"
                   class="mt-4 hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-200"
                 ></div>
 
-                <!-- Captured 20 Normalized 100x100 Face Matrices -->
+                <!-- Captured Face Samples -->
                 <div class="mt-5">
                   <div class="mb-2.5 flex items-center justify-between text-xs">
-                    <span class="font-semibold text-slate-300">Captured 100×100 Grayscale Face Matrices</span>
+                    <span class="font-semibold text-slate-300">Captured Face Samples</span>
                     <span id="filmstrip-count" class="font-mono-math text-slate-400">0 / 20</span>
                   </div>
                   <div id="sample-filmstrip" class="grid grid-cols-5 gap-2 sm:grid-cols-10">

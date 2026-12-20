@@ -11,15 +11,15 @@ const alertBox = document.getElementById("auth-alert");
 const ACTIVE_TAB_CLASS =
   "rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition";
 const INACTIVE_TAB_CLASS =
-  "rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-400 transition hover:text-white";
+  "rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900";
 
 function showAlert(message, type = "error") {
   if (!alertBox) return;
   alertBox.textContent = message;
   alertBox.className =
     type === "success"
-      ? "mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300"
-      : "mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300";
+      ? "mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+      : "mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700";
 }
 
 function clearAlert() {

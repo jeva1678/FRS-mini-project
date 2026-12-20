@@ -13,74 +13,60 @@
   />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
-  <div class="pointer-events-none fixed inset-0 -z-10 math-grid opacity-45"></div>
-  <div class="pointer-events-none fixed inset-0 -z-10 glow-indigo"></div>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
+  <div class="pointer-events-none fixed inset-0 -z-10 math-grid opacity-50"></div>
 
   <div class="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-4 py-10 sm:px-6">
     <!-- Top Back Link -->
     <div class="mb-6 flex items-center justify-between">
       <a
         href="/"
-        class="inline-flex items-center gap-2 text-sm font-medium text-slate-400 transition hover:text-white"
+        class="inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-indigo-600"
       >
         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
         </svg>
-        Back to Landing Page
+        Back to Home
       </a>
       <span class="font-mono-math text-xs text-slate-500">Department of Mathematics</span>
     </div>
 
     <!-- Split Auth Card -->
-    <div class="overflow-hidden rounded-3xl border border-slate-800/90 bg-slate-900/80 shadow-2xl shadow-black/50 backdrop-blur-xl lg:grid lg:grid-cols-12">
-      <!-- Left Branding Panel -->
-      <aside class="relative flex flex-col justify-between border-b border-slate-800/80 bg-gradient-to-br from-indigo-950/80 via-slate-900 to-slate-950 p-8 lg:col-span-5 lg:border-b-0 lg:border-r lg:p-10">
+    <div class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:grid lg:grid-cols-12">
+      <!-- Left Branding Panel (Deep Navy matching Dashboard Sidebar) -->
+      <aside class="flex flex-col justify-between bg-slate-900 p-8 text-slate-100 lg:col-span-5 lg:p-10">
         <div>
           <div class="flex items-center gap-3">
-            <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 font-mono-math text-lg font-bold text-white shadow-lg shadow-indigo-500/30">
+            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 font-mono-math text-base font-bold text-white">
               λ
             </div>
             <div>
               <p class="text-base font-bold tracking-tight text-white">FRS Portal</p>
-              <p class="text-xs text-indigo-200/70">Eigenface Attendance System</p>
+              <p class="text-xs text-slate-400">Eigenface Attendance System</p>
             </div>
           </div>
 
           <h1 class="mt-8 text-2xl font-bold leading-snug tracking-tight text-white sm:text-3xl">
             Faculty access for enrollment &amp; attendance
           </h1>
-          <p class="mt-3 text-sm leading-relaxed text-slate-300/90">
-            Sign in with your teacher account to manage student face datasets,
-            run live Eigenface attendance sessions, review records, and inspect
-            the PCA math lab.
+          <p class="mt-3 text-sm leading-relaxed text-slate-300">
+            Sign in with your teacher account to manage student rosters,
+            run live attendance sessions, review records, and explore the PCA Math Lab.
           </p>
         </div>
 
-        <div class="mt-8 space-y-3 border-t border-slate-800/80 pt-6 text-xs text-slate-300">
+        <div class="mt-8 space-y-3 border-t border-slate-800 pt-6 text-xs text-slate-300">
           <div class="flex items-center gap-3">
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/30">
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </span>
-            <span>Salted cryptographic password hashing in SQLite</span>
+            <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
+            <span>Salted password hashing in SQLite</span>
           </div>
           <div class="flex items-center gap-3">
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
-            </span>
-            <span>HttpOnly &amp; SameSite protected session cookies</span>
+            <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
+            <span>HttpOnly &amp; SameSite signed session cookies</span>
           </div>
           <div class="flex items-center gap-3">
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
-              </svg>
-            </span>
-            <span>Protected routes for Enrollment, Attendance &amp; Reports</span>
+            <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
+            <span>Protected routes for Enrollment &amp; Reports</span>
           </div>
         </div>
       </aside>
@@ -88,7 +74,7 @@
       <!-- Right Form Panel -->
       <section class="p-8 lg:col-span-7 lg:p-10">
         <!-- Segmented Tab Switcher -->
-        <div class="mb-7 grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950/70 p-1">
+        <div class="mb-7 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100 p-1">
           <button
             id="tab-login"
             type="button"
@@ -99,9 +85,9 @@
           <button
             id="tab-register"
             type="button"
-            class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-400 transition hover:text-white"
+            class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
-            Register New Teacher
+            Register Teacher
           </button>
         </div>
 
@@ -115,7 +101,7 @@
         <!-- SIGN IN FORM -->
         <form id="login-form" class="space-y-5" novalidate>
           <div>
-            <label for="login-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label for="login-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Username
             </label>
             <input
@@ -125,12 +111,12 @@
               autocomplete="username"
               required
               placeholder="e.g. admin"
-              class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+              class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
           <div>
-            <label for="login-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label for="login-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Password
             </label>
             <div class="relative">
@@ -141,13 +127,13 @@
                 autocomplete="current-password"
                 required
                 placeholder="Enter your password"
-                class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-3 pr-12 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 pr-12 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
               <button
                 type="button"
                 data-toggle-password="login-password"
                 aria-label="Toggle password visibility"
-                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-200"
+                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-700"
               >
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -160,7 +146,7 @@
           <button
             id="login-submit"
             type="submit"
-            class="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-sky-500 disabled:cursor-not-allowed disabled:opacity-60"
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>Sign In to Dashboard</span>
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -169,18 +155,18 @@
           </button>
 
           <!-- Default demo credential hint -->
-          <div class="rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs text-slate-400">
-            <span class="font-semibold text-slate-200">Default Teacher Account:</span>
-            <code class="ml-1 rounded bg-slate-800 px-1.5 py-0.5 font-mono-math text-indigo-300">admin</code>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+            <span class="font-semibold text-slate-800">Default Teacher Account:</span>
+            <code class="ml-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono-math text-indigo-600">admin</code>
             <span class="mx-1">/</span>
-            <code class="rounded bg-slate-800 px-1.5 py-0.5 font-mono-math text-indigo-300">frs2026</code>
+            <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono-math text-indigo-600">frs2026</code>
           </div>
         </form>
 
         <!-- REGISTER NEW TEACHER FORM -->
         <form id="register-form" class="hidden space-y-4" novalidate>
           <div>
-            <label for="reg-fullname" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label for="reg-fullname" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Full Name
             </label>
             <input
@@ -190,13 +176,13 @@
               autocomplete="name"
               required
               placeholder="e.g. Dr. Priya Sharma"
-              class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+              class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
-              <label for="reg-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <label for="reg-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Username
               </label>
               <input
@@ -206,12 +192,12 @@
                 autocomplete="username"
                 required
                 placeholder="priya.sharma"
-                class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
 
             <div>
-              <label for="reg-department" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <label for="reg-department" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Department
               </label>
               <input
@@ -220,13 +206,13 @@
                 type="text"
                 value="Mathematics"
                 placeholder="Mathematics"
-                class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
 
           <div>
-            <label for="reg-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label for="reg-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Password
             </label>
             <div class="relative">
@@ -238,13 +224,13 @@
                 required
                 minlength="6"
                 placeholder="Minimum 6 characters"
-                class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 pr-12 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 pr-12 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
               <button
                 type="button"
                 data-toggle-password="reg-password"
                 aria-label="Toggle password visibility"
-                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-200"
+                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-700"
               >
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -254,7 +240,7 @@
             </div>
             <!-- Password strength meter -->
             <div class="mt-2 flex items-center gap-2">
-              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
                 <div id="strength-bar" class="h-full w-0 rounded-full bg-rose-500 transition-all duration-300"></div>
               </div>
               <span id="strength-label" class="text-[11px] font-medium text-slate-500">Min 6 chars</span>
@@ -262,7 +248,7 @@
           </div>
 
           <div>
-            <label for="reg-confirm" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label for="reg-confirm" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Confirm Password
             </label>
             <input
@@ -272,14 +258,14 @@
               autocomplete="new-password"
               required
               placeholder="Re-enter your password"
-              class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+              class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
           <button
             id="register-submit"
             type="submit"
-            class="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:from-emerald-500 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-60"
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>Create Teacher Account</span>
           </button>

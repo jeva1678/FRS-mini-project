@@ -500,7 +500,6 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
   const stageLabel = document.getElementById("enroll-stage-label");
   const sampleCounter = document.getElementById("enroll-sample-counter");
   const progressBar = document.getElementById("enroll-progress-bar");
-  const mathTelemetry = document.getElementById("enroll-math-telemetry");
   const resultCard = document.getElementById("enroll-result-card");
 
   resultCard.classList.add("hidden");
@@ -576,13 +575,8 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
       setSampleSlot(count, data.preview_b64);
       progressBar.style.width = `${pct}%`;
       sampleCounter.textContent = `${count} / ${TOTAL_ENROLL_SAMPLES}`;
-      stageLabel.textContent = `Normalizing sample ${count} of ${TOTAL_ENROLL_SAMPLES}…`;
+      stageLabel.textContent = `Capturing face sample ${count} of ${TOTAL_ENROLL_SAMPLES}…`;
       setHaarBadge("capturing", `Capturing ${count} / ${TOTAL_ENROLL_SAMPLES}`);
-      mathTelemetry.textContent =
-        `Matrix: ${data.matrix_shape[0]}×${data.matrix_shape[1]} · ` +
-        `Vector: ${Number(data.vector_dim).toLocaleString()}-D · ` +
-        `Align: ${data.aligned ? `${data.rotation_deg}°` : "level"} · ` +
-        `μ=${data.mean_intensity}, σ=${data.std_intensity}`;
 
       await sleep(140);
     }
@@ -612,13 +606,12 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
     setHaarBadge("locked", "Enrollment Complete");
 
     const modelSummary = m.trained
-      ? `PCA retrained: ${m.n_components} eigenfaces, ${m.n_samples} total samples across ${m.n_students} student${m.n_students === 1 ? "" : "s"}, ${m.explained_variance}% variance explained.`
-      : `Saved samples (${m.reason || m.error || "awaiting more samples for PCA"}).`;
+      ? `Recognition model updated (${m.n_students} student${m.n_students === 1 ? "" : "s"} enrolled).`
+      : `Face samples saved (${m.reason || m.error || "awaiting more samples for model training"}).`;
 
     resultCard.innerHTML = `
       <p class="font-semibold text-emerald-300">✓ Enrolled ${escapeHtml(enrolled.student.name)} (${escapeHtml(enrolled.student.roll_no)} · ${escapeHtml(enrolled.student.section)})</p>
-      <p class="mt-1 text-emerald-100/90">Stored ${enrolled.dataset.saved_count} standardized 100×100 matrices &amp; vectors in <code class="font-mono-math">${escapeHtml(enrolled.dataset.dataset_path)}/</code></p>
-      <p class="mt-1 text-emerald-200/80">${escapeHtml(modelSummary)}</p>
+      <p class="mt-1 text-emerald-200/80">${enrolled.dataset.saved_count} face samples saved · ${escapeHtml(modelSummary)}</p>
     `;
     resultCard.classList.remove("hidden");
 
