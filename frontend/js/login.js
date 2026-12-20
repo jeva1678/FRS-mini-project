@@ -1,5 +1,5 @@
 /**
- * FRS — Teacher Login & Registration handler
+ * FRS — Teacher Login & Sign Up handler (Firebase Authentication)
  */
 
 const tabLogin = document.getElementById("tab-login");
@@ -7,11 +7,21 @@ const tabRegister = document.getElementById("tab-register");
 const loginForm = document.getElementById("login-form");
 const registerForm = document.getElementById("register-form");
 const alertBox = document.getElementById("auth-alert");
+const switchToSignupBtn = document.getElementById("switch-to-signup-btn");
 
 const ACTIVE_TAB_CLASS =
   "rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition";
 const INACTIVE_TAB_CLASS =
   "rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900";
+
+let isSubmittingAuth = false;
+
+function whenFrsAuthReady() {
+  if (window.frsAuth) return Promise.resolve(window.frsAuth);
+  return new Promise((resolve) => {
+    window.addEventListener("frs-auth-ready", () => resolve(window.frsAuth), { once: true });
+  });
+}
 
 function showAlert(message, type = "error") {
   if (!alertBox) return;
@@ -39,8 +49,8 @@ function switchTab(mode) {
 
 tabLogin?.addEventListener("click", () => switchTab("login"));
 tabRegister?.addEventListener("click", () => switchTab("register"));
+switchToSignupBtn?.addEventListener("click", () => switchTab("register"));
 
-// Open register tab directly when visiting /login#register
 if (window.location.hash === "#register") {
   switchTab("register");
 }
@@ -54,7 +64,7 @@ document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
   });
 });
 
-// Password strength meter for registration
+// Password strength meter for Sign Up
 const regPasswordInput = document.getElementById("reg-password");
 const strengthBar = document.getElementById("strength-bar");
 const strengthLabel = document.getElementById("strength-label");
@@ -83,68 +93,92 @@ regPasswordInput?.addEventListener("input", () => {
 function getNextParam() {
   const params = new URLSearchParams(window.location.search);
   const next = params.get("next") || "";
-  return next.startsWith("/") && !next.startsWith("//") ? next : "";
+  if (next.startsWith("/") && !next.startsWith("//") && next !== "/login") {
+    return next;
+  }
+  return "/dashboard";
 }
 
-// Sign In submit
+function formatFirebaseAuthError(err) {
+  const code = err?.code || "";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+      return "Incorrect email or password. Please try again.";
+    case "auth/user-not-found":
+      return "No teacher account found for that email address.";
+    case "auth/invalid-email":
+      return "Please enter a valid email address.";
+    case "auth/user-disabled":
+      return "This teacher account has been disabled.";
+    case "auth/email-already-in-use":
+      return "An account with this email already exists. Please Sign In instead.";
+    case "auth/weak-password":
+      return "Password is too weak. Please use at least 6 characters.";
+    case "auth/too-many-requests":
+      return "Too many failed attempts. Please wait a moment and try again.";
+    case "auth/network-request-failed":
+      return "Network error while contacting Firebase Authentication.";
+    default:
+      return err?.message || "Authentication failed. Please try again.";
+  }
+}
+
+// Redirect automatically if already signed in with Firebase
+whenFrsAuthReady().then((frsAuth) => {
+  frsAuth.onAuthChange(async (user) => {
+    if (user && !isSubmittingAuth) {
+      await frsAuth.syncBackendSession(user);
+      window.location.replace(getNextParam());
+    }
+  });
+});
+
+// Sign In submit (Firebase Email/Password)
 loginForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearAlert();
 
   const submitBtn = document.getElementById("login-submit");
-  const username = document.getElementById("login-username").value.trim();
+  const email = document.getElementById("login-email").value.trim();
   const password = document.getElementById("login-password").value;
 
-  if (!username || !password) {
-    showAlert("Please enter both your username and password.");
+  if (!email || !password) {
+    showAlert("Please enter both your email address and password.");
     return;
   }
 
   submitBtn.disabled = true;
   const originalLabel = submitBtn.innerHTML;
   submitBtn.textContent = "Signing in…";
+  isSubmittingAuth = true;
 
   try {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, next: getNextParam() }),
-    });
-    const data = await response.json();
-
-    if (!response.ok) {
-      showAlert(data.error || "Invalid username or password.");
-      return;
-    }
-
-    showAlert(`Welcome back, ${data.teacher.full_name}! Redirecting…`, "success");
-    window.location.href = data.redirect || "/dashboard";
+    const frsAuth = await whenFrsAuthReady();
+    const user = await frsAuth.loginWithEmail(email, password);
+    showAlert(`Welcome back, ${user.email}! Redirecting…`, "success");
+    window.location.replace(getNextParam());
   } catch (err) {
-    showAlert("Unable to reach server. Make sure the Flask backend is running.");
+    isSubmittingAuth = false;
+    showAlert(formatFirebaseAuthError(err));
   } finally {
     submitBtn.disabled = false;
     submitBtn.innerHTML = originalLabel;
   }
 });
 
-// Register New Teacher submit
+// Sign Up submit (Firebase Email/Password)
 registerForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearAlert();
 
   const submitBtn = document.getElementById("register-submit");
-  const fullName = document.getElementById("reg-fullname").value.trim();
-  const username = document.getElementById("reg-username").value.trim();
-  const department = document.getElementById("reg-department").value.trim() || "Mathematics";
+  const email = document.getElementById("reg-email").value.trim();
   const password = document.getElementById("reg-password").value;
   const confirm = document.getElementById("reg-confirm").value;
 
-  if (fullName.length < 2) {
-    showAlert("Please enter your full name (at least 2 characters).");
-    return;
-  }
-  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
-    showAlert("Username must be 3–32 characters (letters, numbers, '.', '_', or '-').");
+  if (!email || !email.includes("@")) {
+    showAlert("Please enter a valid email address.");
     return;
   }
   if (password.length < 6) {
@@ -159,29 +193,16 @@ registerForm?.addEventListener("submit", async (event) => {
   submitBtn.disabled = true;
   const originalLabel = submitBtn.innerHTML;
   submitBtn.textContent = "Creating account…";
+  isSubmittingAuth = true;
 
   try {
-    const response = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        full_name: fullName,
-        username,
-        department,
-        password,
-      }),
-    });
-    const data = await response.json();
-
-    if (!response.ok) {
-      showAlert(data.error || "Could not register account.");
-      return;
-    }
-
+    const frsAuth = await whenFrsAuthReady();
+    await frsAuth.signupWithEmail(email, password);
     showAlert("Account created! Redirecting to dashboard…", "success");
-    window.location.href = data.redirect || "/dashboard";
+    window.location.replace("/dashboard");
   } catch (err) {
-    showAlert("Unable to reach server. Make sure the Flask backend is running.");
+    isSubmittingAuth = false;
+    showAlert(formatFirebaseAuthError(err));
   } finally {
     submitBtn.disabled = false;
     submitBtn.innerHTML = originalLabel;

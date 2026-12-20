@@ -239,6 +239,39 @@ def api_register():
     return jsonify({"ok": True, "teacher": teacher, "redirect": "/dashboard"}), 201
 
 
+@app.post("/api/auth/firebase-session")
+def api_firebase_session():
+    """Establish a Flask session for an authenticated Firebase teacher user."""
+    data = request.get_json(silent=True) or {}
+    uid = str(data.get("uid", "")).strip()
+    email = str(data.get("email", "")).strip()
+    display_name = str(data.get("displayName", "")).strip()
+
+    if not uid or not email or "@" not in email:
+        return jsonify({"error": "Valid Firebase uid and email are required."}), 400
+
+    full_name = display_name or email.split("@", 1)[0]
+    session.clear()
+    session.permanent = True
+    session["teacher"] = email
+    session["teacher_id"] = 1
+    session["teacher_profile"] = {
+        "id": 1,
+        "username": email,
+        "email": email,
+        "full_name": full_name,
+        "department": "Department of Mathematics",
+        "uid": uid,
+    }
+    return jsonify(
+        {
+            "ok": True,
+            "teacher": session["teacher_profile"],
+            "redirect": "/dashboard",
+        }
+    )
+
+
 @app.post("/api/auth/logout")
 def api_logout():
     """Log out the current teacher and clear their session cookie."""

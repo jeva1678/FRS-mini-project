@@ -99,7 +99,7 @@
             type="button"
             class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
-            Register Teacher
+            Sign Up
           </button>
         </div>
 
@@ -113,16 +113,16 @@
         <!-- SIGN IN FORM -->
         <form id="login-form" class="space-y-5" novalidate>
           <div>
-            <label for="login-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-              Username
+            <label for="login-email" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Email Address
             </label>
             <input
-              id="login-username"
-              name="username"
-              type="text"
-              autocomplete="username"
+              id="login-email"
+              name="email"
+              type="email"
+              autocomplete="email"
               required
-              placeholder="e.g. admin"
+              placeholder="teacher@college.edu"
               class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
@@ -166,61 +166,33 @@
             </svg>
           </button>
 
-          <!-- Default demo credential hint -->
-          <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-            <span class="font-semibold text-slate-800">Default Teacher Account:</span>
-            <code class="ml-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono-math text-indigo-600">admin</code>
-            <span class="mx-1">/</span>
-            <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono-math text-indigo-600">frs2026</code>
-          </div>
+          <p class="text-center text-xs text-slate-500">
+            New teacher?
+            <button
+              id="switch-to-signup-btn"
+              type="button"
+              class="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+            >
+              Create a Firebase teacher account
+            </button>
+          </p>
         </form>
 
-        <!-- REGISTER NEW TEACHER FORM -->
+        <!-- SIGN UP NEW TEACHER FORM -->
         <form id="register-form" class="hidden space-y-4" novalidate>
           <div>
-            <label for="reg-fullname" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-              Full Name
+            <label for="reg-email" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Email Address
             </label>
             <input
-              id="reg-fullname"
-              name="full_name"
-              type="text"
-              autocomplete="name"
+              id="reg-email"
+              name="email"
+              type="email"
+              autocomplete="email"
               required
-              placeholder="e.g. Dr. Priya Sharma"
+              placeholder="teacher@college.edu"
               class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
-          </div>
-
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label for="reg-username" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Username
-              </label>
-              <input
-                id="reg-username"
-                name="username"
-                type="text"
-                autocomplete="username"
-                required
-                placeholder="priya.sharma"
-                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-              />
-            </div>
-
-            <div>
-              <label for="reg-department" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Department
-              </label>
-              <input
-                id="reg-department"
-                name="department"
-                type="text"
-                value="Mathematics"
-                placeholder="Mathematics"
-                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-              />
-            </div>
           </div>
 
           <div>
@@ -287,6 +259,7 @@
   </div>
 
   <script src="/js/matrix_grid.js"></script>
+  <script type="module" src="/js/firebase-sync.js"></script>
   <script src="/js/login.js"></script>
 </body>
 </html>

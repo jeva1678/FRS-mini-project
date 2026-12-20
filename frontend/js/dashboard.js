@@ -339,21 +339,64 @@ document.querySelectorAll(".sidebar-tab").forEach((btn) => {
 });
 
 // ---------------------------------------------------------------------------
-// Auth Profile & Logout
+// Auth Profile, Firebase Route Protection & Logout
 // ---------------------------------------------------------------------------
+
+function whenFrsAuthReady() {
+  if (window.frsAuth) return Promise.resolve(window.frsAuth);
+  return new Promise((resolve) => {
+    window.addEventListener("frs-auth-ready", () => resolve(window.frsAuth), { once: true });
+  });
+}
+
+function renderSidebarTeacherFromFirebase(user) {
+  const email = user?.email || "";
+  const displayName = user?.displayName || (email ? email.split("@")[0] : "Teacher");
+  const initialsSource = user?.displayName || email || "T";
+  const initials = initialsSource
+    .replace(/@.*/, "")
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("");
+
+  const avatarEl = document.getElementById("teacher-avatar");
+  const nameEl = document.getElementById("teacher-name");
+  const metaEl = document.getElementById("teacher-meta");
+  if (avatarEl) avatarEl.textContent = initials || "T";
+  if (nameEl) nameEl.textContent = displayName;
+  if (metaEl) metaEl.textContent = email || "@teacher";
+}
+
+function initFirebaseRouteProtection() {
+  whenFrsAuthReady().then((frsAuth) => {
+    frsAuth.onAuthChange(async (user) => {
+      if (!user) {
+        window.location.replace("/login");
+        return;
+      }
+      renderSidebarTeacherFromFirebase(user);
+      await frsAuth.syncBackendSession(user);
+    });
+  });
+}
 
 async function loadTeacherProfile() {
   try {
     const { teacher } = await apiFetch("/api/auth/me");
-    const initials = (teacher.full_name || teacher.username || "T")
-      .split(/\s+/)
+    const emailOrUser = teacher.email || teacher.username || "";
+    const initials = (teacher.full_name || emailOrUser || "T")
+      .split(/[\s._-]+/)
+      .filter(Boolean)
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() || "")
       .join("");
     document.getElementById("teacher-avatar").textContent = initials || "T";
-    document.getElementById("teacher-name").textContent = teacher.full_name;
-    document.getElementById("teacher-meta").textContent =
-      `@${teacher.username} · ${teacher.department}`;
+    document.getElementById("teacher-name").textContent = teacher.full_name || emailOrUser;
+    document.getElementById("teacher-meta").textContent = emailOrUser.includes("@")
+      ? emailOrUser
+      : `@${teacher.username} · ${teacher.department}`;
   } catch {
     // apiFetch already redirects on 401
   }
@@ -363,7 +406,12 @@ document.getElementById("logout-btn")?.addEventListener("click", async () => {
   stopEnrollCamera();
   stopAttendanceCamera();
   try {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const frsAuth = await whenFrsAuthReady();
+    await frsAuth.logout();
+  } catch (_) {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch (_) {}
   } finally {
     window.location.href = "/login";
   }
@@ -3124,6 +3172,7 @@ document.getElementById("backup-import-input")?.addEventListener("change", (even
 // ---------------------------------------------------------------------------
 
 document.addEventListener("DOMContentLoaded", () => {
+  initFirebaseRouteProtection();
   initFilmstrip();
   renderVoiceToggle();
   loadTeacherProfile();
