@@ -15,9 +15,8 @@
   />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
-  <div class="pointer-events-none fixed inset-0 -z-10 math-grid opacity-60"></div>
-  <canvas id="bg-3d-canvas"></canvas>
+<body class="min-h-screen bg-[#f8fafc] text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
+  <canvas id="bg-matrix-grid"></canvas>
 
   <!-- Mobile sidebar backdrop -->
   <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-slate-900/50 backdrop-blur-sm lg:hidden"></div>
@@ -164,20 +163,10 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2.5">
-          <button
-            type="button"
-            data-toggle-3d-fx
-            aria-pressed="true"
-            class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-          >
-            3D FX: On
-          </button>
-          <span class="hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 sm:inline-flex">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-            Authenticated Session
-          </span>
-        </div>
+        <span class="hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 sm:inline-flex">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+          Authenticated Session
+        </span>
       </header>
 
       <!-- Toast Feedback -->
@@ -1104,8 +1093,7 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-  <script src="/js/bg3d.js"></script>
+  <script src="/js/matrix_grid.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
   <script src="/js/dashboard.js"></script>
 </body>
