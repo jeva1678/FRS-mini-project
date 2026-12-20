@@ -21,12 +21,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from backend.auth import (  # noqa: E402
     get_current_teacher,
     is_safe_next_url,
-    load_or_create_secret_key,
     login_required_api,
     login_required_page,
     validate_registration,
 )
 from backend.database import (  # noqa: E402
+    DB_PATH,
     add_student,
     create_teacher,
     delete_student,
@@ -56,8 +56,8 @@ APP_TITLE = "FRS — Eigenface Attendance System"
 # Disable implicit static serving so protected HTML files (dashboard.html)
 # cannot bypass @login_required_page.
 app = Flask(__name__, static_folder=None)
+app.secret_key = os.environ.get("SECRET_KEY", "frs-eigenface-static-secret-2026")
 app.config.update(
-    SECRET_KEY=os.environ.get("FRS_SECRET_KEY") or load_or_create_secret_key(),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("FRS_COOKIE_SECURE", "0") == "1",
@@ -70,6 +70,13 @@ liveness_manager = LivenessManager()
 
 # Ensure SQLite schema & default teacher account exist on startup/import
 init_db()
+
+
+@app.before_request
+def ensure_database_initialized():
+    """Ensure SQLite DB in /tmp exists and default teacher is seeded on cold start."""
+    if not DB_PATH.exists():
+        init_db()
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +182,14 @@ def api_login():
     # Clear old session contents to mitigate session fixation
     session.clear()
     session.permanent = True
+    session["teacher"] = teacher["username"]
     session["teacher_id"] = teacher["id"]
+    session["teacher_profile"] = {
+        "id": teacher["id"],
+        "username": teacher["username"],
+        "full_name": teacher["full_name"],
+        "department": teacher["department"],
+    }
 
     target = next_url if is_safe_next_url(next_url) and next_url != "/login" else "/dashboard"
     return jsonify({"ok": True, "teacher": teacher, "redirect": target})
@@ -201,7 +215,14 @@ def api_register():
 
     session.clear()
     session.permanent = True
+    session["teacher"] = teacher["username"]
     session["teacher_id"] = teacher["id"]
+    session["teacher_profile"] = {
+        "id": teacher["id"],
+        "username": teacher["username"],
+        "full_name": teacher["full_name"],
+        "department": teacher["department"],
+    }
 
     return jsonify({"ok": True, "teacher": teacher, "redirect": "/dashboard"}), 201
 
