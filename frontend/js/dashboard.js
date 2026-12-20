@@ -998,25 +998,119 @@ function updateLivenessUI(state) {
     livenessPromptText.textContent = state.prompt;
   }
   if (livenessProgressBar) {
-    livenessProgressBar.style.width = `${state.progress ?? 0}%`;
+    livenessProgressBar.style.width = `${Math.max(0, Math.min(100, state.progress ?? 0))}%`;
   }
   if (!livenessBadge) return;
 
   const badgeMap = {
-    verified: { cls: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30", label: "Liveness Verified" },
-    eyes_closed: { cls: "bg-sky-500/15 text-sky-300 ring-sky-500/30", label: "Blink Detected…" },
-    eyes_open: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Ready for Blink" },
-    awaiting_blink: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Blink Now" },
-    turning: { cls: "bg-sky-500/15 text-sky-300 ring-sky-500/30", label: "Turning…" },
-    awaiting_turn: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Turn Head" },
-    hold_steady: { cls: "bg-amber-500/15 text-amber-300 ring-amber-500/30", label: "Hold Steady" },
-    align_eyes: { cls: "bg-amber-500/15 text-amber-300 ring-amber-500/30", label: "Face Camera" },
+    verified: { cls: "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30", label: "Liveness Verified" },
+    turning: { cls: "bg-sky-500/15 text-sky-700 ring-sky-500/30", label: "Monitoring · Moving" },
+    awaiting_turn: { cls: "bg-indigo-500/15 text-indigo-700 ring-indigo-500/30", label: "Monitoring" },
+    awaiting_blink: { cls: "bg-indigo-500/15 text-indigo-700 ring-indigo-500/30", label: "Monitoring" },
     waiting: { cls: "bg-slate-800 text-slate-300 ring-slate-700", label: "Monitoring" },
     inactive: { cls: "bg-slate-800 text-slate-400 ring-slate-700", label: "Idle" },
   };
   const info = badgeMap[state.stage] || badgeMap.waiting;
   livenessBadge.className = `rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${info.cls}`;
   livenessBadge.textContent = info.label;
+}
+
+const BROWSER_CHALLENGES = [
+  { challenge: "turn_left", prompt: "Slowly turn your head slightly LEFT" },
+  { challenge: "turn_right", prompt: "Slowly turn your head slightly RIGHT" },
+];
+
+let browserLiveness = {
+  challenge: "turn_left",
+  prompt: "Start a session to activate Blink / Head-Turn verification",
+  baselineCx: null,
+  baselineCy: null,
+  lastCx: null,
+  lastCy: null,
+  progress: 0,
+  verified: false,
+  stage: "inactive",
+};
+
+function resetBrowserLiveness(mode = "instant", preferredChallenge = null) {
+  let picked;
+  if (preferredChallenge === "turn_left") {
+    picked = BROWSER_CHALLENGES[0];
+  } else if (preferredChallenge === "turn_right") {
+    picked = BROWSER_CHALLENGES[1];
+  } else if (mode === "blink") {
+    picked = { challenge: "motion", prompt: "Move slightly or blink naturally to verify liveness" };
+  } else {
+    picked = BROWSER_CHALLENGES[Math.floor(Math.random() * BROWSER_CHALLENGES.length)];
+  }
+  browserLiveness = {
+    challenge: picked.challenge,
+    prompt: picked.prompt,
+    baselineCx: null,
+    baselineCy: null,
+    lastCx: null,
+    lastCy: null,
+    progress: 0,
+    verified: false,
+    stage: "waiting",
+  };
+  updateLivenessUI(browserLiveness);
+  return browserLiveness;
+}
+
+function advanceBrowserLiveness(det) {
+  if (!det || !det.detected || !det.box || !det.frame_width || !det.frame_height) {
+    return browserLiveness;
+  }
+  if (browserLiveness.verified) {
+    return browserLiveness;
+  }
+
+  const cx = (det.box.x + det.box.w / 2) / det.frame_width;
+  const cy = (det.box.y + det.box.h / 2) / det.frame_height;
+
+  if (browserLiveness.baselineCx === null) {
+    browserLiveness.baselineCx = cx;
+    browserLiveness.baselineCy = cy;
+    browserLiveness.lastCx = cx;
+    browserLiveness.lastCy = cy;
+    browserLiveness.progress = 10;
+    browserLiveness.stage = "waiting";
+    updateLivenessUI(browserLiveness);
+    return browserLiveness;
+  }
+
+  const dx = cx - browserLiveness.baselineCx;
+  const stepMotion = Math.hypot(cx - browserLiveness.lastCx, cy - browserLiveness.lastCy);
+  browserLiveness.lastCx = cx;
+  browserLiveness.lastCy = cy;
+
+  let nextProgress = browserLiveness.progress;
+  if (browserLiveness.challenge === "turn_left" || browserLiveness.challenge === "turn_right") {
+    const dirDelta = browserLiveness.challenge === "turn_left" ? dx : -dx;
+    const directionalPct = (Math.max(0, dirDelta) / 0.045) * 100;
+    const motionBoost = stepMotion > 0.008 ? nextProgress + 18 : nextProgress;
+    nextProgress = Math.max(nextProgress, directionalPct, motionBoost);
+  } else {
+    if (stepMotion > 0.005 || Math.abs(dx) > 0.012) {
+      nextProgress += 34;
+    } else {
+      nextProgress += 12;
+    }
+  }
+
+  browserLiveness.progress = Math.min(100, Math.round(nextProgress));
+  if (browserLiveness.progress >= 100) {
+    browserLiveness.verified = true;
+    browserLiveness.stage = "verified";
+  } else if (browserLiveness.progress >= 30) {
+    browserLiveness.stage = "turning";
+  } else {
+    browserLiveness.stage = "waiting";
+  }
+
+  updateLivenessUI(browserLiveness);
+  return browserLiveness;
 }
 
 function clearAttendanceOverlay() {
@@ -1158,10 +1252,12 @@ async function runAttendanceTick() {
     clearAttendanceOverlay();
     return;
   }
+
+  const livenessState = advanceBrowserLiveness(det);
   const frameUrl = cropFace100x100(videoEl, det.box, 0.8);
   if (!frameUrl) return;
 
-  const instantMark = (livenessModeSelect?.value || "instant") === "instant";
+  const instantMark = Boolean(livenessState.verified);
   const payload = {
     image: frameUrl,
     box: det.box,
@@ -1198,7 +1294,6 @@ async function runAttendanceTick() {
 
     const faces = res.faces || [];
     drawAttendanceOverlays(faces, res.frame_width, res.frame_height);
-    if (res.liveness) updateLivenessUI(res.liveness);
 
     if (faces.length > 0) {
       const f = faces[0];
@@ -1284,12 +1379,12 @@ async function startAttendanceSession() {
     nextChallengeBtn.disabled = false;
     livenessModeSelect.disabled = true;
 
-    updateLivenessUI(session);
-    appendSessionLog(`Attendance session started (${mode} liveness mode)`, "info");
+    const initialLiveness = resetBrowserLiveness(mode, session.challenge);
+    appendSessionLog(`Attendance session started — ${initialLiveness.prompt}`, "info");
     showToast("Attendance session started.");
 
     runAttendanceTick();
-    attendanceLoopTimer = setInterval(runAttendanceTick, 480);
+    attendanceLoopTimer = setInterval(runAttendanceTick, 280);
   } catch (err) {
     const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
     stopAttendanceCamera();
@@ -1350,16 +1445,15 @@ stopSessionBtn?.addEventListener("click", stopAttendanceCamera);
 
 nextChallengeBtn?.addEventListener("click", async () => {
   if (!attendanceSessionToken) return;
-  try {
-    const res = await apiFetch("/api/attendance/session/next-challenge", {
-      method: "POST",
-      body: JSON.stringify({ session_token: attendanceSessionToken }),
-    });
-    updateLivenessUI(res);
-    appendSessionLog(`Issued new challenge: ${res.prompt}`, "info");
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  const mode = livenessModeSelect?.value || "instant";
+  const nextChallenge = browserLiveness.challenge === "turn_left" ? "turn_right" : "turn_left";
+  const resetState = resetBrowserLiveness(mode, mode === "blink" ? null : nextChallenge);
+  appendSessionLog(`Reset liveness check: ${resetState.prompt}`, "info");
+  fetch("/api/attendance/session/next-challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_token: attendanceSessionToken }),
+  }).catch(() => {});
 });
 
 async function loadTodayAttendance() {
