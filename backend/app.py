@@ -609,8 +609,14 @@ def api_attendance_toggle(record_id: int):
     """Manual override toggle to edit an existing record's Present/Absent status."""
     data = request.get_json(silent=True) or {}
     status = str(data.get("status", "")).strip()
+    roll_no = str(data.get("roll_no", "")).strip()
+    rec_date = str(data.get("date", "")).strip()
     try:
         updated = update_attendance_status_by_id(record_id, status)
+        if updated is None and roll_no and rec_date:
+            student = get_student_by_roll(roll_no)
+            if student is not None:
+                updated = set_attendance_status(student["id"], rec_date, status)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -633,13 +639,20 @@ def api_attendance_override():
     """Manual override upsert for any student and date (Present / Absent)."""
     data = request.get_json(silent=True) or {}
     raw_id = data.get("student_id")
+    roll_no = str(data.get("roll_no", "")).strip()
     target_date = str(data.get("date", "")).strip() or datetime.now().date().isoformat()
     status = str(data.get("status", "Present")).strip()
 
-    try:
-        student_id = int(raw_id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "Valid student_id is required."}), 400
+    student_id = None
+    if roll_no:
+        student = get_student_by_roll(roll_no)
+        if student is not None:
+            student_id = int(student["id"])
+    if student_id is None:
+        try:
+            student_id = int(raw_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Valid student_id or roll_no is required."}), 400
 
     try:
         datetime.strptime(target_date, "%Y-%m-%d")
