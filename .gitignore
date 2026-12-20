@@ -1,27 +1,25 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
+*.egg-info/
 .venv/
 venv/
 env/
 
-# Local runtime artifacts
-frs.db
-frs.db-journal
-database.db
-database.db-journal
-eigenfaces_model.npz
-.flask_secret
-data/*
-!data/.gitkeep
+# SQLite database, secret key & trained model binaries
+models/*.db
+models/*.db-journal
+models/.secret_key
+models/*.pkl
+models/*.joblib
 
-# Enrolled student face photos (uncomment if you want to keep dataset private)
-# dataset/*/
+# Captured face dataset images (keep folder via .gitkeep)
+dataset/*
 !dataset/.gitkeep
 
-# OS / IDE
-.DS_Store
-Thumbs.db
+# IDE & OS
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
+*.log

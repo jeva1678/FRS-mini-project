@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teacher Dashboard — FRS Eigenface Attendance System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+  <div class="pointer-events-none fixed inset-0 -z-10 math-grid opacity-30"></div>
+
+  <!-- Mobile sidebar backdrop -->
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/60 backdrop-blur-sm lg:hidden"></div>
+
+  <div class="flex min-h-screen">
+    <!-- Sidebar -->
+    <aside
+      id="sidebar"
+      class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r border-slate-800/90 bg-slate-950/95 backdrop-blur-xl transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0"
+    >
+      <!-- Brand -->
+      <div class="flex items-center justify-between border-b border-slate-800/80 px-6 py-5">
+        <a href="/" class="flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 font-mono-math text-sm font-bold text-white shadow-lg shadow-indigo-500/25">
+            λ
+          </div>
+          <div class="leading-tight">
+            <p class="text-sm font-bold tracking-tight text-white">FRS Dashboard</p>
+            <p class="text-[11px] text-slate-400">Teacher Portal</p>
+          </div>
+        </a>
+        <button
+          id="close-sidebar-btn"
+          type="button"
+          aria-label="Close sidebar"
+          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+        >
+          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Navigation Tabs (4 required tabs) -->
+      <nav class="flex-1 space-y-1.5 px-4 py-6" aria-label="Dashboard sections">
+        <p class="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          Workspace
+        </p>
+
+        <button
+          type="button"
+          data-tab="enroll"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+        >
+          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+          </svg>
+          <span>Enroll Student</span>
+        </button>
+
+        <button
+          type="button"
+          data-tab="attendance"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+        >
+          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span>Take Attendance</span>
+        </button>
+
+        <button
+          type="button"
+          data-tab="review"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+        >
+          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          <span>Review Attendance</span>
+        </button>
+
+        <button
+          type="button"
+          data-tab="math-lab"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+        >
+          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+          <span>Math Lab (Eigenfaces)</span>
+        </button>
+      </nav>
+
+      <!-- Teacher Profile & Logout -->
+      <div class="border-t border-slate-800/80 p-4">
+        <div class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+          <div
+            id="teacher-avatar"
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-600/30 font-mono-math text-sm font-bold text-indigo-300 ring-1 ring-indigo-500/40"
+          >
+            T
+          </div>
+          <div class="min-w-0 flex-1">
+            <p id="teacher-name" class="truncate text-sm font-semibold text-white">Loading…</p>
+            <p id="teacher-meta" class="truncate text-xs text-slate-400">@teacher</p>
+          </div>
+        </div>
+
+        <button
+          id="logout-btn"
+          type="button"
+          class="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+        >
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+          </svg>
+          Sign Out
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <!-- Top Bar -->
+      <header class="sticky top-0 z-20 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/80 px-6 py-4 backdrop-blur-md">
+        <div class="flex items-center gap-3">
+          <button
+            id="open-sidebar-btn"
+            type="button"
+            aria-label="Open sidebar"
+            class="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:bg-slate-800 lg:hidden"
+          >
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div>
+            <h1 id="page-heading" class="text-lg font-bold tracking-tight text-white">Enroll Student</h1>
+            <p id="page-subheading" class="text-xs text-slate-400">
+              Add students to SQLite and prepare face samples for PCA training
+            </p>
+          </div>
+        </div>
+
+        <span class="hidden items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:inline-flex">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+          Authenticated Session
+        </span>
+      </header>
+
+      <!-- Toast Feedback -->
+      <div id="toast-container" class="pointer-events-none fixed bottom-5 right-5 z-50 space-y-2"></div>
+
+      <main class="mx-auto w-full max-w-6xl flex-1 p-6 lg:p-8">
+        <!-- TAB 1: ENROLL STUDENT -->
+        <section id="panel-enroll" class="tab-panel space-y-6">
+          <div class="grid gap-6 lg:grid-cols-12">
+            <!-- Student Form & Progress -->
+            <div class="space-y-5 lg:col-span-5">
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                <h2 class="text-base font-semibold text-white">Enroll New Student</h2>
+                <p class="mt-1 text-xs text-slate-400">
+                  Captures <span class="font-semibold text-indigo-300">20 aligned face samples</span>, saves
+                  <code class="font-mono-math text-sky-300">100×100</code> matrices in
+                  <code class="font-mono-math text-sky-300">/dataset/&lt;roll_no&gt;/</code>, and auto-retrains PCA.
+                </p>
+
+                <form id="enroll-form" class="mt-5 space-y-4">
+                  <div>
+                    <label for="stu-name" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      Student Name
+                    </label>
+                    <input
+                      id="stu-name"
+                      type="text"
+                      required
+                      placeholder="e.g. Aarav Nair"
+                      class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                    />
+                  </div>
+
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label for="stu-roll" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Roll Number
+                      </label>
+                      <input
+                        id="stu-roll"
+                        type="text"
+                        required
+                        placeholder="e.g. 24AIML001"
+                        class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 font-mono-math text-sm text-white uppercase placeholder-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                      />
+                    </div>
+                    <div>
+                      <label for="stu-section" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Section
+                      </label>
+                      <input
+                        id="stu-section"
+                        type="text"
+                        required
+                        placeholder="e.g. AIML-C"
+                        class="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-3.5 py-2.5 font-mono-math text-sm text-white uppercase placeholder-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    id="capture-enroll-btn"
+                    type="submit"
+                    class="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    <span id="capture-enroll-label">Capture &amp; Enroll</span>
+                  </button>
+                </form>
+
+                <!-- Capture Progress Bar -->
+                <div id="enroll-progress-card" class="mt-5 hidden rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                  <div class="flex items-center justify-between text-xs">
+                    <span id="enroll-stage-label" class="font-medium text-indigo-300">Initializing…</span>
+                    <span id="enroll-sample-counter" class="font-mono-math font-semibold text-white">0 / 20</span>
+                  </div>
+                  <div class="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      id="enroll-progress-bar"
+                      class="h-full w-0 rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400 transition-all duration-200"
+                    ></div>
+                  </div>
+                  <p id="enroll-math-telemetry" class="mt-2.5 font-mono-math text-[11px] text-slate-400">
+                    Matrix: 100×100 · Vector: 10,000-D · Alignment: awaiting frame
+                  </p>
+                </div>
+
+                <!-- PCA Retrain Confirmation Banner -->
+                <div
+                  id="enroll-result-card"
+                  class="mt-5 hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-200"
+                ></div>
+              </div>
+
+              <!-- Preprocessing Pipeline Card -->
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+                <p class="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                  Linear Preprocessing Pipeline
+                </p>
+                <ol class="mt-3 space-y-2 text-xs text-slate-400">
+                  <li><span class="font-mono-math text-slate-200">1.</span> OpenCV Haar Cascade frontal face detection</li>
+                  <li><span class="font-mono-math text-slate-200">2.</span> 2D affine eye-line rotation alignment (<code class="font-mono-math text-sky-300">R(θ)</code>)</li>
+                  <li><span class="font-mono-math text-slate-200">3.</span> Grayscale resize → standardized <code class="font-mono-math text-sky-300">100×100</code> matrix</li>
+                  <li><span class="font-mono-math text-slate-200">4.</span> CLAHE + affine brightness normalization (<code class="font-mono-math text-sky-300">[0, 255]</code>)</li>
+                  <li><span class="font-mono-math text-slate-200">5.</span> Flatten to <code class="font-mono-math text-emerald-300">ℝ¹⁰⁰⁰⁰</code> vector &amp; auto-retrain PCA</li>
+                </ol>
+              </div>
+            </div>
+
+            <!-- Live Webcam Feed + 20-Sample Filmstrip -->
+            <div class="space-y-5 lg:col-span-7">
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 class="text-base font-semibold text-white">Live Webcam Feed (Haar Cascade)</h2>
+                    <p class="text-xs text-slate-400">Real-time face detection overlay before capturing 20 samples</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span
+                      id="haar-status-badge"
+                      class="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-400 ring-1 ring-slate-700"
+                    >
+                      Camera Off
+                    </span>
+                    <button
+                      id="enroll-start-cam-btn"
+                      type="button"
+                      class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                    >
+                      Start Camera
+                    </button>
+                    <button
+                      id="enroll-stop-cam-btn"
+                      type="button"
+                      disabled
+                      class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 disabled:opacity-40"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Video + Overlay Canvas -->
+                <div class="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                  <video id="enroll-video" autoplay playsinline muted class="hidden h-full w-full object-cover"></video>
+                  <canvas id="enroll-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
+                  <div id="enroll-camera-placeholder" class="px-6 text-center">
+                    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-slate-500 ring-1 ring-slate-800">
+                      <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                    </div>
+                    <p class="text-sm font-medium text-slate-300">Webcam Preview Inactive</p>
+                    <p class="mt-1 text-xs text-slate-500">
+                      Click <strong class="text-slate-300">Start Camera</strong> or simply click <strong class="text-slate-300">Capture &amp; Enroll</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Captured 20 Normalized 100x100 Face Matrices -->
+                <div class="mt-5">
+                  <div class="mb-2.5 flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-300">Captured 100×100 Grayscale Face Matrices</span>
+                    <span id="filmstrip-count" class="font-mono-math text-slate-400">0 / 20</span>
+                  </div>
+                  <div id="sample-filmstrip" class="grid grid-cols-5 gap-2 sm:grid-cols-10">
+                    <!-- 20 slots rendered by dashboard.js -->
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Enrolled Students Table -->
+          <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+            <div class="mb-4 flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-semibold text-white">Enrolled Students</h2>
+                <p id="students-count-label" class="text-xs text-slate-400">Loading students…</p>
+              </div>
+              <button
+                id="refresh-students-btn"
+                type="button"
+                class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              >
+                Refresh
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-800">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th class="px-4 py-3">Roll No</th>
+                    <th class="px-4 py-3">Student Name</th>
+                    <th class="px-4 py-3">Section</th>
+                    <th class="px-4 py-3">Samples</th>
+                    <th class="px-4 py-3">Enrolled At</th>
+                    <th class="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="students-table-body" class="divide-y divide-slate-800/70 text-slate-300">
+                  <tr>
+                    <td colspan="6" class="px-4 py-8 text-center text-xs text-slate-500">
+                      Loading…
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: TAKE ATTENDANCE -->
+        <section id="panel-attendance" class="tab-panel hidden space-y-6">
+          <div class="grid gap-6 lg:grid-cols-12">
+            <!-- Live Eigenface Recognition Console -->
+            <div class="space-y-5 lg:col-span-7">
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 class="text-base font-semibold text-white">Live Eigenface Recognition</h2>
+                    <p class="text-xs text-slate-400">PCA Face Space projection + Euclidean distance matching</p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <select
+                      id="liveness-mode-select"
+                      aria-label="Anti-spoofing liveness mode"
+                      class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-500"
+                    >
+                      <option value="auto">Liveness: Auto (Blink / Turn)</option>
+                      <option value="blink">Liveness: Blink Detection</option>
+                      <option value="turn">Liveness: Head-Turn Prompt</option>
+                    </select>
+                    <button
+                      id="start-session-btn"
+                      type="button"
+                      class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition hover:from-emerald-500 hover:to-teal-500"
+                    >
+                      Start Attendance Session
+                    </button>
+                    <button
+                      id="stop-session-btn"
+                      type="button"
+                      disabled
+                      class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 disabled:opacity-40"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Mirrored Live Video + Recognition Bounding Box Overlay -->
+                <div class="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                  <video id="attendance-video" autoplay playsinline muted class="hidden h-full w-full -scale-x-100 object-cover"></video>
+                  <canvas id="attendance-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
+                  <div id="camera-placeholder" class="px-6 text-center">
+                    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-slate-500 ring-1 ring-slate-800">
+                      <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                    </div>
+                    <p class="text-sm font-medium text-slate-300">Attendance Session Idle</p>
+                    <p class="mt-1 text-xs text-slate-500">
+                      Click <strong class="text-emerald-300">Start Attendance Session</strong> to project live faces into Eigenface space.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Anti-Spoofing Liveness Prompt Card -->
+                <div id="liveness-card" class="mt-4 rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                      <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/30">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                        </svg>
+                      </span>
+                      <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          Anti-Spoofing Liveness Check
+                        </p>
+                        <p id="liveness-prompt-text" class="text-sm font-medium text-white">
+                          Start a session to activate Blink / Head-Turn verification
+                        </p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span
+                        id="liveness-status-badge"
+                        class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-400 ring-1 ring-slate-700"
+                      >
+                        Idle
+                      </span>
+                      <button
+                        id="next-challenge-btn"
+                        type="button"
+                        disabled
+                        class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                      >
+                        Next Student
+                      </button>
+                    </div>
+                  </div>
+                  <div class="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      id="liveness-progress-bar"
+                      class="h-full w-0 rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400 transition-all duration-200"
+                    ></div>
+                  </div>
+                  <p id="pca-live-telemetry" class="mt-2.5 font-mono-math text-[11px] text-slate-400">
+                    Face Space: waiting · Euclidean d: — · Threshold: — · Eyes: —
+                  </p>
+                </div>
+
+                <!-- Backup Manual Attendance Entry -->
+                <div class="mt-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Manual Fallback Entry</p>
+                  <form id="manual-attendance-form" class="mt-2.5 flex flex-wrap gap-2.5">
+                    <select
+                      id="manual-student-select"
+                      class="min-w-[200px] flex-1 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                    >
+                      <option value="">Select enrolled student…</option>
+                    </select>
+                    <button
+                      type="submit"
+                      class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white ring-1 ring-slate-700 transition hover:bg-slate-700"
+                    >
+                      Mark Present
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <!-- Today's Attendance & Live Session Log -->
+            <div class="space-y-5 lg:col-span-5">
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                <div class="mb-4 flex items-center justify-between">
+                  <div>
+                    <h2 class="text-base font-semibold text-white">Marked Today</h2>
+                    <p id="today-count-label" class="text-xs text-slate-400">0 entries</p>
+                  </div>
+                  <button
+                    id="refresh-today-btn"
+                    type="button"
+                    class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                  >
+                    Refresh
+                  </button>
+                </div>
+
+                <div id="today-attendance-list" class="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                  <p class="rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-500">
+                    No attendance marked today yet.
+                  </p>
+                </div>
+              </div>
+
+              <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+                <h2 class="text-sm font-semibold text-white">Session Activity Log</h2>
+                <p class="mt-0.5 text-xs text-slate-400">Auto-marked &amp; duplicate-guarded events</p>
+                <div id="session-activity-log" class="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1 font-mono-math text-[11px] text-slate-400">
+                  <p class="rounded-lg border border-slate-800/70 bg-slate-950/60 px-3 py-3 text-center text-slate-500">
+                    No session events yet.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: REVIEW ATTENDANCE -->
+        <section id="panel-review" class="tab-panel hidden space-y-6">
+          <!-- KPI Summary Cards -->
+          <div class="grid gap-4 sm:grid-cols-3">
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/75 p-5">
+              <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Total Enrolled Students
+              </p>
+              <p id="rev-kpi-total" class="mt-2 font-mono-math text-3xl font-bold text-white">0</p>
+              <p class="mt-1 text-xs text-slate-500">Active roster in SQLite</p>
+            </div>
+
+            <div class="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-5">
+              <p class="text-xs font-semibold uppercase tracking-wider text-emerald-300/80">
+                Today's Attendance %
+              </p>
+              <p id="rev-kpi-today-pct" class="mt-2 font-mono-math text-3xl font-bold text-emerald-400">0.0%</p>
+              <p id="rev-kpi-today-sub" class="mt-1 text-xs text-emerald-200/70">0 / 0 Present today</p>
+            </div>
+
+            <div
+              id="rev-kpi-below75-card"
+              class="rounded-2xl border border-rose-500/45 bg-rose-500/10 p-5 shadow-lg shadow-rose-950/30"
+            >
+              <div class="flex items-center justify-between">
+                <p class="text-xs font-semibold uppercase tracking-wider text-rose-300">
+                  Students Below 75% Attendance
+                </p>
+                <span class="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-300 ring-1 ring-rose-500/40">
+                  Alert
+                </span>
+              </div>
+              <p id="rev-kpi-below75" class="mt-2 font-mono-math text-3xl font-bold text-rose-400">0</p>
+              <p id="rev-kpi-below75-sub" class="mt-1 text-xs text-rose-200/80">Across 0 recorded class days</p>
+            </div>
+          </div>
+
+          <!-- At-Risk (< 75%) Red Watchlist -->
+          <div
+            id="below75-panel"
+            class="hidden rounded-2xl border border-rose-500/35 bg-rose-950/25 p-5"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-rose-300">Shortage Alert — Below 75% Attendance</h3>
+                <p class="text-xs text-rose-200/70">Students requiring attention based on recorded session days</p>
+              </div>
+            </div>
+            <div id="below75-list" class="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3"></div>
+          </div>
+
+          <!-- Filters, Export & Table Card -->
+          <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+            <div class="flex flex-wrap items-end justify-between gap-4">
+              <div class="flex flex-wrap items-end gap-3">
+                <div>
+                  <label for="review-date" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Single Date
+                  </label>
+                  <input
+                    id="review-date"
+                    type="date"
+                    class="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label for="review-start-date" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    From Date
+                  </label>
+                  <input
+                    id="review-start-date"
+                    type="date"
+                    class="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label for="review-end-date" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    To Date
+                  </label>
+                  <input
+                    id="review-end-date"
+                    type="date"
+                    class="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label for="review-search" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Search Name / Roll No
+                  </label>
+                  <input
+                    id="review-search"
+                    type="text"
+                    placeholder="e.g. Aarav or 24AIML001"
+                    class="w-52 rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <button
+                  id="review-filter-btn"
+                  type="button"
+                  class="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                >
+                  Apply
+                </button>
+                <button
+                  id="review-clear-btn"
+                  type="button"
+                  class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                >
+                  Clear
+                </button>
+              </div>
+
+              <button
+                id="export-csv-btn"
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+              >
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                </svg>
+                Download CSV Report
+              </button>
+            </div>
+
+            <!-- Manual Override Add / Edit Strip -->
+            <form
+              id="review-override-form"
+              class="mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+            >
+              <div class="min-w-[180px] flex-1">
+                <label for="override-student-select" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Manual Status Override (Student)
+                </label>
+                <select
+                  id="override-student-select"
+                  required
+                  class="w-full rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                >
+                  <option value="">Select enrolled student…</option>
+                </select>
+              </div>
+              <div>
+                <label for="override-date" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Date
+                </label>
+                <input
+                  id="override-date"
+                  type="date"
+                  required
+                  class="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label for="override-status" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Status
+                </label>
+                <select
+                  id="override-status"
+                  class="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                >
+                  <option value="Present">Present</option>
+                  <option value="Absent">Absent</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                class="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white ring-1 ring-slate-700 transition hover:bg-indigo-600 hover:ring-indigo-500"
+              >
+                Save Override
+              </button>
+            </form>
+
+            <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+              <p id="review-count-label">0 records</p>
+              <p class="text-slate-500">Click the toggle switch on any row to override Present / Absent</p>
+            </div>
+
+            <div class="mt-3 overflow-x-auto rounded-xl border border-slate-800">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th class="px-4 py-3">Date</th>
+                    <th class="px-4 py-3">Time</th>
+                    <th class="px-4 py-3">Roll No</th>
+                    <th class="px-4 py-3">Student</th>
+                    <th class="px-4 py-3">Section</th>
+                    <th class="px-4 py-3">Confidence</th>
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3 text-right">Override</th>
+                  </tr>
+                </thead>
+                <tbody id="review-table-body" class="divide-y divide-slate-800/70 text-slate-300">
+                  <tr>
+                    <td colspan="8" class="px-4 py-8 text-center text-xs text-slate-500">
+                      No attendance records found.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: MATH LAB (EIGENFACES) -->
+        <section id="panel-math-lab" class="tab-panel hidden space-y-6">
+          <!-- KPI Strip -->
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Image Resolution</p>
+              <p id="lab-img-size" class="mt-2 font-mono-math text-2xl font-bold text-white">100x100</p>
+              <p class="mt-1 text-xs text-slate-500">d = 10,000 pixel dimensions</p>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Principal Components</p>
+              <p id="lab-components" class="mt-2 font-mono-math text-2xl font-bold text-indigo-300">20</p>
+              <p class="mt-1 text-xs text-slate-500">Top-k eigenvectors (k ≪ d)</p>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Dataset Samples</p>
+              <p id="lab-dataset" class="mt-2 font-mono-math text-2xl font-bold text-sky-400">0</p>
+              <p class="mt-1 text-xs text-slate-500">Images inside /dataset</p>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Model State</p>
+              <p id="lab-model-state" class="mt-2 font-mono-math text-2xl font-bold text-emerald-400">Untrained</p>
+              <p id="lab-threshold" class="mt-1 text-xs text-slate-500">Threshold: 3600.0</p>
+            </div>
+          </div>
+
+          <!-- 1. MATRIX VIEW & 2. LINEAR TRANSFORMATIONS PLAYGROUND -->
+          <div class="rounded-2xl border border-slate-800 bg-slate-900/75 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+              <div>
+                <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+                  Interactive Presentation Lab
+                </span>
+                <h2 class="mt-0.5 text-lg font-bold text-white">Matrix View &amp; Linear Transformations Playground</h2>
+                <p class="text-xs text-slate-400">
+                  Pick any enrolled student to inspect their live <code class="font-mono-math text-sky-300">10×10</code> pixel intensity matrix and apply real-time affine transforms.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <select
+                  id="lab-student-select"
+                  aria-label="Select student for Matrix View"
+                  class="min-w-[210px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+                >
+                  <option value="">Select enrolled student…</option>
+                </select>
+                <button
+                  id="lab-reset-sliders-btn"
+                  type="button"
+                  class="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                >
+                  Reset Transforms
+                </button>
+              </div>
+            </div>
+
+            <!-- Empty state when no student matrix is loaded -->
+            <div id="lab-matrix-empty" class="mt-6 rounded-xl border border-dashed border-slate-700 bg-slate-950/50 px-6 py-10 text-center">
+              <p class="text-sm font-medium text-slate-300">No Student Matrix Selected</p>
+              <p class="mt-1 text-xs text-slate-500">
+                Enroll a student with face samples (or choose one above) to visualize their grayscale matrix and test live Linear Transformations.
+              </p>
+            </div>
+
+            <!-- Active Interactive Lab Grid -->
+            <div id="lab-matrix-content" class="mt-6 hidden grid gap-6 xl:grid-cols-12">
+              <!-- Column 1: Original & Transformed Face Canvases -->
+              <div class="space-y-4 xl:col-span-4">
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+                    <p class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Original 100×100</p>
+                    <canvas
+                      id="lab-original-canvas"
+                      width="100"
+                      height="100"
+                      class="pixelated aspect-square w-full rounded-lg border border-slate-800 bg-black"
+                    ></canvas>
+                  </div>
+                  <div class="rounded-xl border border-indigo-500/35 bg-slate-950/75 p-3">
+                    <p class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-indigo-300">Transformed M′</p>
+                    <canvas
+                      id="lab-transformed-canvas"
+                      width="100"
+                      height="100"
+                      class="pixelated aspect-square w-full rounded-lg border border-indigo-500/40 bg-black"
+                    ></canvas>
+                  </div>
+                </div>
+
+                <!-- Sliders for Rotation, Scaling, Brightness/Contrast -->
+                <div class="space-y-3.5 rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Linear Transformation Sliders
+                  </p>
+
+                  <div>
+                    <div class="mb-1 flex justify-between text-xs">
+                      <span class="text-slate-300">Rotation <code class="font-mono-math text-indigo-300">(θ)</code></span>
+                      <span id="val-rotate" class="font-mono-math font-semibold text-white">0°</span>
+                    </div>
+                    <input id="slider-rotate" type="range" min="-45" max="45" step="1" value="0" class="math-slider w-full" />
+                  </div>
+
+                  <div>
+                    <div class="mb-1 flex justify-between text-xs">
+                      <span class="text-slate-300">Scaling <code class="font-mono-math text-indigo-300">(s)</code></span>
+                      <span id="val-scale" class="font-mono-math font-semibold text-white">1.00×</span>
+                    </div>
+                    <input id="slider-scale" type="range" min="0.5" max="1.8" step="0.05" value="1" class="math-slider w-full" />
+                  </div>
+
+                  <div>
+                    <div class="mb-1 flex justify-between text-xs">
+                      <span class="text-slate-300">Contrast <code class="font-mono-math text-sky-300">(α)</code></span>
+                      <span id="val-contrast" class="font-mono-math font-semibold text-white">1.00×</span>
+                    </div>
+                    <input id="slider-contrast" type="range" min="0.4" max="2.2" step="0.05" value="1" class="math-slider w-full" />
+                  </div>
+
+                  <div>
+                    <div class="mb-1 flex justify-between text-xs">
+                      <span class="text-slate-300">Brightness <code class="font-mono-math text-sky-300">(β)</code></span>
+                      <span id="val-brightness" class="font-mono-math font-semibold text-white">0</span>
+                    </div>
+                    <input id="slider-brightness" type="range" min="-100" max="100" step="2" value="0" class="math-slider w-full" />
+                  </div>
+                </div>
+
+                <!-- Live 3x3 Affine Matrix & Stats -->
+                <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4 font-mono-math text-[11px]">
+                  <p class="mb-2 font-sans text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                    Live Affine Matrix T &amp; Intensity Map
+                  </p>
+                  <div id="lab-affine-matrix" class="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-slate-900/90 p-2 text-center text-sky-300">
+                    <span>1.00</span><span>0.00</span><span>0.0</span>
+                    <span>0.00</span><span>1.00</span><span>0.0</span>
+                    <span class="text-slate-500">0</span><span class="text-slate-500">0</span><span class="text-slate-500">1</span>
+                  </div>
+                  <p id="lab-intensity-eq" class="mt-2 text-slate-300">M′ = clip(1.00·(M−128) + 128 + 0, 0, 255)</p>
+                  <p id="lab-matrix-stats" class="mt-1.5 text-slate-400">μ = — · σ = — · ‖M′‖F = —</p>
+                </div>
+              </div>
+
+              <!-- Column 2: Live 10x10 Pixel Intensity Matrix Grid -->
+              <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-4 xl:col-span-8">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-sm font-semibold text-white">Live 10×10 Pixel Intensity Matrix</h3>
+                    <p class="text-xs text-slate-400">
+                      Each cell displays the mean grayscale intensity (<code class="font-mono-math text-sky-300">0–255</code>) of a <code class="font-mono-math">10×10</code> block of the transformed face.
+                    </p>
+                  </div>
+                  <span
+                    id="lab-cell-inspector"
+                    class="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 font-mono-math text-xs text-indigo-300"
+                  >
+                    Hover any cell
+                  </span>
+                </div>
+
+                <div
+                  id="lab-matrix-grid"
+                  class="grid grid-cols-10 gap-1 rounded-xl border border-slate-800 bg-slate-900/60 p-2 font-mono-math text-[10px] sm:text-xs"
+                >
+                  <!-- 100 cells populated dynamically by dashboard.js -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. EIGENFACES & EIGENVALUES SHOWCASE -->
+          <div class="rounded-2xl border border-slate-800 bg-slate-900/75 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+              <div>
+                <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                  PCA Eigendecomposition
+                </span>
+                <h2 class="mt-0.5 text-lg font-bold text-white">Mean Face, Top 6 Eigenfaces &amp; Eigenvalues</h2>
+                <p id="lab-last-trained" class="text-xs text-slate-400">
+                  Auto-retrains after every student enrollment.
+                </p>
+              </div>
+              <button
+                id="retrain-pca-btn"
+                type="button"
+                class="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:opacity-50"
+              >
+                Retrain PCA
+              </button>
+            </div>
+
+            <div id="lab-eigen-empty" class="mt-6 rounded-xl border border-dashed border-slate-700 bg-slate-950/50 px-6 py-10 text-center">
+              <p class="text-sm font-medium text-slate-300">PCA Model Not Trained Yet</p>
+              <p class="mt-1 text-xs text-slate-500">
+                Enroll at least one student (20 samples) to compute the Mean Face, Eigenfaces (Eigenvectors), and Eigenvalues chart.
+              </p>
+            </div>
+
+            <div id="lab-eigen-content" class="mt-6 hidden space-y-6">
+              <!-- Mean Face + Top 6 Eigenfaces -->
+              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-7">
+                <!-- Mean Face Card -->
+                <div class="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-center">
+                  <img
+                    id="lab-mean-face-img"
+                    alt="Mean Face of the class"
+                    class="pixelated mx-auto aspect-square w-full rounded-lg border border-amber-500/40 bg-black object-cover"
+                  />
+                  <p class="mt-2 text-xs font-bold text-amber-300">Mean Face (μ)</p>
+                  <p class="font-mono-math text-[10px] text-amber-200/70">Average of all N faces</p>
+                </div>
+
+                <!-- Top 6 Eigenfaces injected here -->
+                <div id="lab-eigenfaces-gallery" class="contents"></div>
+              </div>
+
+              <!-- Eigenvalues (Explained Variance) SVG Bar Chart -->
+              <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-5">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-sm font-semibold text-white">Eigenvalues — Explained Variance per Component</h3>
+                    <p class="text-xs text-slate-400">
+                      Sorted descending (<code class="font-mono-math text-indigo-300">λ₁ ≥ λ₂ ≥ … ≥ λₖ</code>) showing how much facial variation each eigenvector captures.
+                    </p>
+                  </div>
+                  <span
+                    id="lab-total-variance-badge"
+                    class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono-math text-xs font-semibold text-emerald-300"
+                  >
+                    Total: —%
+                  </span>
+                </div>
+                <div id="lab-eigenvalues-chart" class="w-full overflow-x-auto"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reference Equations & Diagnostics -->
+          <div class="grid gap-6 lg:grid-cols-2">
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <h2 class="text-base font-semibold text-white">Eigenface PCA Formulation</h2>
+              <p class="mt-1 text-xs text-slate-400">
+                Explicit covariance matrix method in <code class="font-mono-math text-indigo-300">backend/eigenface_engine.py</code>
+              </p>
+
+              <div class="mt-4 space-y-2.5 font-mono-math text-xs">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+                  <span class="text-sky-400">1. Mean Face:</span>
+                  <span class="ml-2 text-white">μ = (1 / N) Σ xᵢ ∈ ℝ¹⁰⁰⁰⁰</span>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+                  <span class="text-sky-400">2. Dual Covariance:</span>
+                  <span class="ml-2 text-white">A = X − μ,   L = (1 / N) A Aᵀ</span>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+                  <span class="text-sky-400">3. Eigenfaces:</span>
+                  <span class="ml-2 text-white">L vᵢ = λᵢ vᵢ,   uᵢ = Aᵀvᵢ / ‖Aᵀvᵢ‖₂</span>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-3">
+                  <span class="text-emerald-400">4. Projection:</span>
+                  <span class="ml-2 text-white">w = Uₖᵀ (x − μ),   d = ‖w − wⱼ‖₂</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <h2 class="text-base font-semibold text-white">Math Stack Diagnostics</h2>
+              <p class="mt-1 text-xs text-slate-400">
+                Installed Python libraries powering the Eigenface pipeline
+              </p>
+              <div id="lab-libraries" class="mt-4 space-y-3">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs text-slate-400">
+                  Loading diagnostics…
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

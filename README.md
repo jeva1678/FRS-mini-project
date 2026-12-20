@@ -1,116 +1,113 @@
-# FRS — Face Recognition System (College Mathematics Mini-Project)
+# FRS — Eigenface Attendance System
 
-A web-based **Face Recognition System (FRS)** demonstrating **Principal Component Analysis (PCA) / Eigenfaces** using linear algebra, Singular Value Decomposition (SVD), and distance-based classification in face space.
+A full-stack **Facial Recognition System (FRS)** web application built as a college **Department of Mathematics** mini-project. It demonstrates **Principal Component Analysis (PCA) / Eigenfaces** for dimensionality reduction, facial feature extraction, and automated attendance tracking.
 
-Built with **Python (Flask)**, **SQLite**, **OpenCV**, **NumPy**, **scikit-learn**, and vanilla **HTML / CSS / JavaScript** (no external CDN dependencies — works offline in college labs).
+## Tech Stack
 
----
+- **Backend:** Python + Flask
+- **Database:** SQLite (`models/frs.db`)
+- **Recognition Math:** OpenCV, NumPy, Scikit-Learn (`PCA`)
+- **Frontend:** HTML, CSS, JavaScript + Tailwind CSS (CDN)
 
-## Features
-
-- **Teacher Authentication (`/login` & `/register`)**
-  - Separate login page with username/password authentication and hashed passwords (`werkzeug.security`).
-  - Default seeded teacher account: **`teacher`** / **`admin123`**.
-  - Register new teacher accounts directly from the **Register Teacher** tab (or `/register`).
-  - All dashboard pages, dataset images, and API endpoints are protected by Flask sessions, with a **Logout** button in the sidebar.
-- **Teacher Dashboard (3 Main Tabs)**
-  - **Enroll Student** — register students, upload photos or capture live webcam bursts (1 or 5 frames), view registered student cards, and train/tune the PCA (Eigenfaces) model.
-  - **Take Attendance** — recognize single or multiple faces via webcam (manual or auto-scan) or photo upload, compare Euclidean or Cosine distance, view PCA reconstruction, and auto-mark daily attendance.
-  - **Review Attendance** — view KPI cards, filter attendance records by date, add manual entries, remove records, export **CSV**, and expand the **PCA / Eigenfaces Math Lab** (Mean Face, Top 12 Eigenfaces, Scree Plot, 2D PCA Scatter Plot, and live `k`-component face reconstruction).
-
----
-
-## Project Structure
+## Folder Structure
 
 ```text
 FRS Mini Project/
-├── app.py                  # Flask server & REST API endpoints
-├── database.py             # SQLite schema initialization & CRUD helpers
-├── face_engine.py          # OpenCV face detection + PCA (Eigenfaces) engine
-├── requirements.txt        # Python dependencies
-├── README.md               # Setup and usage instructions
-├── dataset/                # Student face images stored in dataset/<roll_no>/
-│   └── .gitkeep
-├── templates/
-│   ├── login.html          # Teacher login & registration page (/login, /register)
-│   └── index.html          # Protected Teacher Dashboard (3 main tabs)
-└── static/
-    ├── css/
-    │   └── style.css       # Clean academic-tech stylesheet
-    └── js/
-        └── app.js          # Frontend logic, webcam capture & Canvas charts
+├── backend/
+│   ├── __init__.py
+│   ├── app.py               # Flask server, auth guards & REST API endpoints
+│   ├── auth.py              # Session validation, secret key & login decorators
+│   ├── database.py          # SQLite schema (teachers, students, attendance) & helpers
+│   ├── eigenface_engine.py  # Haar Cascades, covariance-matrix PCA & Euclidean matching
+│   └── liveness.py          # Server-side Blink & Head-Turn anti-spoofing tracker
+├── frontend/
+│   ├── index.html           # Landing page: FRS — Eigenface Attendance System
+│   ├── login.html           # Dedicated teacher login & registration page
+│   ├── dashboard.html       # Protected Teacher Dashboard with 4 sidebar tabs
+│   ├── css/
+│   │   └── styles.css       # Custom visual accents & grid background
+│   └── js/
+│       ├── main.js          # Landing page live API status hydration
+│       ├── login.js         # Teacher sign-in & registration logic
+│       └── dashboard.js     # Sidebar tabs, enrollment, attendance & math lab
+├── dataset/                 # Student face images (organized per roll number)
+├── models/                  # Trained PCA model artifacts & SQLite database
+├── requirements.txt
+└── README.md
 ```
 
-*(Runtime files created automatically: `frs.db` and `eigenfaces_model.npz`.)*
+## Quick Start
 
----
+1. **Create and activate a virtual environment** (Python 3.10+ recommended):
 
-## Mathematical Overview
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
 
-1. **Data Matrix:** Each `100×100` grayscale face is flattened into $x_i \in \mathbb{R}^{10000}$ and stacked into $X \in \mathbb{R}^{N \times 10000}$.
-2. **Mean Face & Centering:**
-   $$\mu = \frac{1}{N}\sum_{i=1}^{N} x_i, \qquad A = X - \mathbf{1}\mu^T$$
-3. **SVD / Eigenfaces:**
-   $$A = U \Sigma V^T, \qquad \lambda_j = \frac{\sigma_j^2}{N - 1}$$
-   The top $k$ rows of $V$ form the orthonormal Eigenface basis $V_k \in \mathbb{R}^{k \times 10000}$.
-4. **Projection & Reconstruction:**
-   $$w = (x - \mu)V_k^T \in \mathbb{R}^k, \qquad \hat{x}_k = \mu + w V_k$$
-5. **Classification:** Compare $w$ to enrolled projections $w_i$ using Euclidean distance $\|w - w_i\|_2$ or Cosine distance $1 - \frac{w \cdot w_i}{\|w\|\|w_i\|}$. Reject as *Unknown* when above the threshold.
+2. **Install dependencies:**
 
----
+   ```powershell
+   pip install -r requirements.txt
+   ```
 
-## Running Locally
+3. **Run the server:**
 
-### 1. Check Python Version
-Python **3.9+** is recommended:
-```powershell
-python --version
-```
+   ```powershell
+   python backend/app.py
+   ```
 
-### 2. Create & Activate a Virtual Environment
-On Windows (PowerShell):
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-*(If PowerShell blocks script execution, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use `.\.venv\Scripts\activate.bat` in Command Prompt.)*
+4. **Open in your browser:**
 
-On macOS / Linux:
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
+   - Landing page: [http://127.0.0.1:5000](http://127.0.0.1:5000)
+   - Teacher login: [http://127.0.0.1:5000/login](http://127.0.0.1:5000/login)
+   - Default seeded teacher account: **`admin` / `frs2026`** (password stored hashed in SQLite via `werkzeug.security`)
 
-### 3. Install Dependencies
-```bash
-pip install -r requirements.txt
-```
+## Routes & API Endpoints
 
-### 4. Start the Application
-```bash
-python app.py
-```
+### Pages
+| Route | Auth | Description |
+| --- | --- | --- |
+| `/` | Public | Landing page (`FRS — Eigenface Attendance System`) |
+| `/login` | Public | Teacher Sign In & Register New Teacher |
+| `/dashboard` | Protected | Teacher Dashboard (`Enroll Student`, `Take Attendance`, `Review Attendance`, `Math Lab (Eigenfaces)`) |
+| `/enroll`, `/attendance`, `/review`, `/math-lab` | Protected | Convenience redirects to the corresponding dashboard tab |
+| `/logout` | Public | Clears the teacher session and returns to `/login` |
 
-Open your browser and visit:
-```text
-http://127.0.0.1:5000
-```
+### API
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Server health check |
+| `GET` | `/api/status` | Public | Aggregate database, dataset, model, and library status |
+| `POST` | `/api/auth/login` | Public | Authenticate teacher and issue `HttpOnly` session cookie |
+| `POST` | `/api/auth/register` | Public | Register a new teacher with hashed password |
+| `POST` | `/api/auth/logout` | Public | End current session |
+| `GET` | `/api/auth/me` | Protected | Current logged-in teacher profile |
+| `GET` / `POST` | `/api/students` | Protected | List or enroll students |
+| `DELETE` | `/api/students/<id>` | Protected | Remove student, delete `/dataset/<roll_no>/`, and retrain PCA |
+| `POST` | `/api/enroll/validate` | Protected | Validate Name, Roll Number & Section before capture |
+| `POST` | `/api/enroll/detect` | Protected | Live OpenCV Haar Cascade face detection overlay |
+| `POST` | `/api/enroll/sample` | Protected | Align, resize (`100×100`), normalize, and flatten one sample |
+| `POST` | `/api/enroll/complete` | Protected | Save 20 matrices/vectors to `/dataset/<roll_no>/`, store SQLite record, and auto-retrain PCA |
+| `GET` | `/api/attendance` | Protected | Filterable attendance history (`?date=`, `?start_date=`, `?end_date=`, `?q=`) + KPI summary |
+| `GET` | `/api/attendance/summary` | Protected | KPI summary: total students, today's %, and students below 75% |
+| `PATCH` | `/api/attendance/<id>` | Protected | Toggle an existing attendance record between Present and Absent |
+| `PUT` | `/api/attendance/override` | Protected | Manual override upsert for any student and date (`Present` / `Absent`) |
+| `GET` | `/api/attendance/export` | Protected | Download filtered CSV attendance report (single date or date range) |
+| `GET` | `/api/attendance/today` | Protected | List today's attendance records |
+| `POST` | `/api/attendance/session/start` | Protected | Start live attendance & Anti-Spoofing liveness challenge |
+| `POST` | `/api/attendance/session/stop` | Protected | Stop active session and clear liveness state |
+| `POST` | `/api/attendance/session/next-challenge` | Protected | Issue a fresh Blink / Head-Turn prompt for the next student |
+| `POST` | `/api/attendance/recognize` | Protected | Project live faces into Face Space, verify liveness & auto-mark Present |
+| `POST` | `/api/attendance/mark` | Protected | Manual fallback attendance entry |
+| `GET` | `/api/math/status` | Protected | Eigenface PCA configuration and math-stack versions |
+| `GET` | `/api/math/student-matrix/<roll_no>` | Protected | Student's `100×100` face matrix, `10×10` intensity grid & stats |
+| `GET` | `/api/math/eigenfaces` | Protected | Class Mean Face, top 6 Eigenfaces & Eigenvalues variance chart data |
+| `POST` | `/api/math/retrain` | Protected | Manually retrain Eigenfaces (PCA) from `/dataset/*` |
 
----
+## Mathematical Basis (Eigenfaces via PCA)
 
-## Quick Demo Walkthrough
-
-1. Open `http://127.0.0.1:5000` (you'll be redirected to `/login`).
-2. Sign in with **`teacher`** / **`admin123`**, or click **Register Teacher** to create your own account.
-3. **Enroll Student** → register 2+ students, upload 3–10 photos (or capture via webcam), then click **Train PCA Model**.
-4. **Take Attendance** → start the webcam or upload a photo to recognize faces and automatically mark daily attendance.
-5. **Review Attendance** → filter/export CSV records, add manual entries, or expand **PCA / Eigenfaces Math Lab** for viva visualizations.
-
----
-
-## Troubleshooting
-
-- **No face detected:** Ensure good frontal lighting and that the face isn't heavily tilted. For pre-cropped datasets, tick *"Use full image if Haar Cascade finds no face"*.
-- **Webcam won't start:** Allow browser camera permission for `http://127.0.0.1:5000`.
-- **Too many "Unknown" results:** Lower strictness by increasing the Euclidean threshold slider (e.g. `3200–4000`) or switch to **Cosine Distance** (try threshold `0.35–0.45`).
-- **False positives:** Add more varied photos per student, retrain the model, and decrease the threshold.
+1. **Mean Centering:** Flatten each grayscale face image into a vector $x_i \in \mathbb{R}^{d}$, compute $\mu = \frac{1}{N}\sum x_i$, and center $\Phi_i = x_i - \mu$.
+2. **Covariance & SVD:** Form the centered matrix $A = [\Phi_1, \dots, \Phi_N]$ and extract the top-$k$ orthonormal eigenvectors (eigenfaces) $U_k$ via PCA / Singular Value Decomposition.
+3. **Projection:** Map any aligned face into the $k$-dimensional face space: $w = U_k^T (x - \mu)$.
+4. **Recognition:** Match against stored projections using minimum Euclidean distance $\|w - w_j\|_2$ within a calibrated threshold.

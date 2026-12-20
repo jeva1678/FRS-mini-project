@@ -1,0 +1,831 @@
+"""Flask entry point for FRS — Eigenface Attendance System."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session, url_for
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+# Allow running via both `python backend/app.py` and `python -m backend.app`
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.auth import (  # noqa: E402
+    get_current_teacher,
+    is_safe_next_url,
+    load_or_create_secret_key,
+    login_required_api,
+    login_required_page,
+    validate_registration,
+)
+from backend.database import (  # noqa: E402
+    add_student,
+    create_teacher,
+    delete_student,
+    get_attendance_records,
+    get_attendance_summary,
+    get_student_by_roll,
+    get_students,
+    get_students_map_by_roll,
+    get_system_stats,
+    get_today_attendance,
+    init_db,
+    is_marked_today,
+    mark_attendance,
+    save_model_meta,
+    set_attendance_status,
+    update_attendance_status_by_id,
+    verify_teacher,
+)
+from backend.eigenface_engine import (  # noqa: E402
+    EigenfaceEngine,
+    sanitize_roll_no,
+)
+from backend.liveness import LivenessManager  # noqa: E402
+
+APP_TITLE = "FRS — Eigenface Attendance System"
+
+# Disable implicit static serving so protected HTML files (dashboard.html)
+# cannot bypass @login_required_page.
+app = Flask(__name__, static_folder=None)
+app.config.update(
+    SECRET_KEY=os.environ.get("FRS_SECRET_KEY") or load_or_create_secret_key(),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("FRS_COOKIE_SECURE", "0") == "1",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+    MAX_CONTENT_LENGTH=16 * 1024 * 1024,
+)
+
+engine = EigenfaceEngine()
+liveness_manager = LivenessManager()
+
+# Ensure SQLite schema & default teacher account exist on startup/import
+init_db()
+
+
+# ---------------------------------------------------------------------------
+# Static Assets (CSS / JS only)
+# ---------------------------------------------------------------------------
+
+@app.get("/css/<path:filename>")
+def serve_css(filename: str):
+    return send_from_directory(FRONTEND_DIR / "css", filename)
+
+
+@app.get("/js/<path:filename>")
+def serve_js(filename: str):
+    return send_from_directory(FRONTEND_DIR / "js", filename)
+
+
+# ---------------------------------------------------------------------------
+# Public Pages
+# ---------------------------------------------------------------------------
+
+@app.get("/")
+def index():
+    """Serve the public landing page."""
+    return send_from_directory(FRONTEND_DIR, "index.html")
+
+
+@app.get("/login")
+def login_page():
+    """Dedicated teacher login & registration page."""
+    if get_current_teacher() is not None:
+        return redirect(url_for("dashboard_page"))
+    return send_from_directory(FRONTEND_DIR, "login.html")
+
+
+@app.get("/logout")
+def logout_page():
+    """Clear session and return to login page."""
+    session.clear()
+    return redirect(url_for("login_page"))
+
+
+# ---------------------------------------------------------------------------
+# Protected Teacher Pages
+# ---------------------------------------------------------------------------
+
+@app.get("/dashboard")
+@login_required_page
+def dashboard_page():
+    """Protected Teacher Dashboard with sidebar tabs."""
+    return send_from_directory(FRONTEND_DIR, "dashboard.html")
+
+
+@app.get("/dashboard.html")
+@login_required_page
+def dashboard_html_redirect():
+    """Redirect direct requests to /dashboard.html through auth guard."""
+    return redirect(url_for("dashboard_page"))
+
+
+@app.get("/enroll")
+@login_required_page
+def enroll_route():
+    return redirect("/dashboard#enroll")
+
+
+@app.get("/attendance")
+@login_required_page
+def attendance_route():
+    return redirect("/dashboard#attendance")
+
+
+@app.get("/review")
+@login_required_page
+def review_route():
+    return redirect("/dashboard#review")
+
+
+@app.get("/math-lab")
+@login_required_page
+def math_lab_route():
+    return redirect("/dashboard#math-lab")
+
+
+# ---------------------------------------------------------------------------
+# Auth API Endpoints
+# ---------------------------------------------------------------------------
+
+@app.post("/api/auth/login")
+def api_login():
+    """Authenticate a teacher and establish a secure server-side session."""
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username", "")).strip()
+    password = str(data.get("password", ""))
+    next_url = str(data.get("next", "")).strip()
+
+    if not username or not password:
+        return jsonify({"error": "Username and password are required."}), 400
+
+    teacher = verify_teacher(username, password)
+    if teacher is None:
+        return jsonify({"error": "Invalid username or password."}), 401
+
+    # Clear old session contents to mitigate session fixation
+    session.clear()
+    session.permanent = True
+    session["teacher_id"] = teacher["id"]
+
+    target = next_url if is_safe_next_url(next_url) and next_url != "/login" else "/dashboard"
+    return jsonify({"ok": True, "teacher": teacher, "redirect": target})
+
+
+@app.post("/api/auth/register")
+def api_register():
+    """Register a new teacher with a hashed password and start their session."""
+    data = request.get_json(silent=True) or {}
+    full_name = str(data.get("full_name", "")).strip()
+    username = str(data.get("username", "")).strip()
+    department = str(data.get("department", "Mathematics")).strip() or "Mathematics"
+    password = str(data.get("password", ""))
+
+    validation_error = validate_registration(username, full_name, password)
+    if validation_error:
+        return jsonify({"error": validation_error}), 400
+
+    try:
+        teacher = create_teacher(username, full_name, password, department)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+
+    session.clear()
+    session.permanent = True
+    session["teacher_id"] = teacher["id"]
+
+    return jsonify({"ok": True, "teacher": teacher, "redirect": "/dashboard"}), 201
+
+
+@app.post("/api/auth/logout")
+def api_logout():
+    """Log out the current teacher and clear their session cookie."""
+    session.clear()
+    return jsonify({"ok": True, "redirect": "/login"})
+
+
+@app.get("/api/auth/me")
+@login_required_api
+def api_me():
+    """Return the currently authenticated teacher profile."""
+    return jsonify({"teacher": get_current_teacher()})
+
+
+# ---------------------------------------------------------------------------
+# Public Health & Aggregate Status Endpoints (no personal data)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/health")
+def api_health():
+    """Basic health check endpoint."""
+    return jsonify(
+        {
+            "status": "ok",
+            "app": APP_TITLE,
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
+
+
+@app.get("/api/status")
+def api_status():
+    """Aggregate SQLite counts, dataset status, and math-stack readiness."""
+    db_stats = get_system_stats()
+    model_status = engine.status()
+    return jsonify(
+        {
+            "status": "ok",
+            "app": APP_TITLE,
+            "authenticated": get_current_teacher() is not None,
+            "database": db_stats,
+            "model": model_status,
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Protected Core API Routes (Teacher Login Required)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/students")
+@login_required_api
+def api_students_list():
+    """List all enrolled students."""
+    students = get_students()
+    return jsonify({"count": len(students), "students": students})
+
+
+@app.post("/api/students")
+@login_required_api
+def api_students_create():
+    """Enroll a student record in SQLite."""
+    data = request.get_json(silent=True) or {}
+    roll_no = str(data.get("roll_no", "")).strip()
+    name = str(data.get("name", "")).strip()
+    section = str(data.get("section", "")).strip()
+    department = str(data.get("department", "Mathematics")).strip() or "Mathematics"
+    semester = str(data.get("semester", "")).strip()
+
+    if not roll_no or not name:
+        return jsonify({"error": "Roll number and student name are required."}), 400
+
+    try:
+        safe_roll = sanitize_roll_no(roll_no)
+        student = add_student(safe_roll, name, section=section, department=department, semester=semester)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+
+    return jsonify({"ok": True, "student": student}), 201
+
+
+@app.delete("/api/students/<int:student_id>")
+@login_required_api
+def api_students_delete(student_id: int):
+    """Remove a student record, delete their /dataset folder, and retrain PCA."""
+    deleted = delete_student(student_id)
+    if deleted is None:
+        return jsonify({"error": "Student not found."}), 404
+
+    engine.delete_student_samples(deleted["roll_no"])
+
+    retrain_info = None
+    try:
+        retrain_info = engine.retrain_from_dataset()
+        if retrain_info.get("trained"):
+            save_model_meta(
+                n_components=retrain_info["n_components"],
+                n_samples=retrain_info["n_samples"],
+                n_students=retrain_info["n_students"],
+                explained_variance=retrain_info["explained_variance_ratio"],
+                model_path=retrain_info["model_path"],
+            )
+    except Exception as exc:
+        retrain_info = {"trained": False, "error": str(exc)}
+
+    return jsonify({"ok": True, "deleted": deleted, "model": retrain_info})
+
+
+# ---------------------------------------------------------------------------
+# Protected Enrollment, Haar Detection & Auto-PCA Retrain APIs
+# ---------------------------------------------------------------------------
+
+@app.post("/api/enroll/validate")
+@login_required_api
+def api_enroll_validate():
+    """Validate Student Name, Roll Number, and Section before webcam capture."""
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    roll_raw = str(data.get("roll_no", "")).strip()
+    section = str(data.get("section", "")).strip()
+
+    if len(name) < 2:
+        return jsonify({"error": "Student name must be at least 2 characters."}), 400
+    if not roll_raw:
+        return jsonify({"error": "Roll number is required."}), 400
+    if not section:
+        return jsonify({"error": "Section is required (e.g., AIML-C)."}), 400
+
+    try:
+        safe_roll = sanitize_roll_no(roll_raw)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    if get_student_by_roll(safe_roll) is not None:
+        return jsonify({"error": f"Roll number '{safe_roll}' is already enrolled."}), 409
+
+    return jsonify({"ok": True, "roll_no": safe_roll, "name": name, "section": section.upper()})
+
+
+@app.post("/api/enroll/detect")
+@login_required_api
+def api_enroll_detect():
+    """Detect face in a live webcam frame using OpenCV Haar Cascades."""
+    data = request.get_json(silent=True) or {}
+    image = data.get("image")
+    if not image:
+        return jsonify({"error": "Missing webcam frame image."}), 400
+
+    try:
+        result = engine.detect_face(image)
+        return jsonify(result)
+    except ImportError as exc:
+        return jsonify({"error": f"OpenCV is not installed: {exc}"}), 503
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Detection error: {exc}"}), 500
+
+
+@app.post("/api/enroll/sample")
+@login_required_api
+def api_enroll_sample():
+    """Detect, align, resize to 100x100 grayscale, normalize, and flatten one sample."""
+    data = request.get_json(silent=True) or {}
+    image = data.get("image")
+    if not image:
+        return jsonify({"error": "Missing webcam frame image."}), 400
+
+    try:
+        processed = engine.preprocess_face_matrix(image)
+        return jsonify(processed)
+    except ImportError as exc:
+        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+    except ValueError as exc:
+        return jsonify({"detected": False, "error": str(exc)}), 422
+    except Exception as exc:
+        return jsonify({"error": f"Preprocessing error: {exc}"}), 500
+
+
+@app.post("/api/enroll/complete")
+@login_required_api
+def api_enroll_complete():
+    """Persist student in SQLite, save 20 face matrices to /dataset/<roll_no>/, and retrain PCA."""
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    roll_raw = str(data.get("roll_no", "")).strip()
+    section = str(data.get("section", "")).strip().upper()
+    samples = data.get("samples") or []
+
+    if len(name) < 2:
+        return jsonify({"error": "Student name must be at least 2 characters."}), 400
+    if not section:
+        return jsonify({"error": "Section is required (e.g., AIML-C)."}), 400
+    if not isinstance(samples, list) or len(samples) < 5:
+        return jsonify({"error": "Please capture valid face samples before enrolling."}), 400
+
+    try:
+        safe_roll = sanitize_roll_no(roll_raw)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    if get_student_by_roll(safe_roll) is not None:
+        return jsonify({"error": f"Roll number '{safe_roll}' is already enrolled."}), 409
+
+    # 1. Save processed 100x100 matrices & flattened vectors to /dataset/<roll_no>/
+    try:
+        dataset_info = engine.save_student_samples(safe_roll, samples)
+    except ImportError as exc:
+        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # 2. Insert student metadata into SQLite (clean up dataset folder on DB failure)
+    try:
+        student = add_student(
+            roll_no=safe_roll,
+            name=name,
+            section=section,
+            department="Mathematics",
+            sample_count=dataset_info["saved_count"],
+        )
+    except ValueError as exc:
+        engine.delete_student_samples(safe_roll)
+        return jsonify({"error": str(exc)}), 409
+
+    # 3. Automatically retrain the Eigenfaces (PCA) model
+    try:
+        model_info = engine.retrain_from_dataset()
+        if model_info.get("trained"):
+            save_model_meta(
+                n_components=model_info["n_components"],
+                n_samples=model_info["n_samples"],
+                n_students=model_info["n_students"],
+                explained_variance=model_info["explained_variance_ratio"],
+                model_path=model_info["model_path"],
+            )
+    except Exception as exc:
+        model_info = {"trained": False, "error": str(exc)}
+
+    return (
+        jsonify(
+            {
+                "ok": True,
+                "student": student,
+                "dataset": dataset_info,
+                "model": model_info,
+            }
+        ),
+        201,
+    )
+
+
+@app.post("/api/math/retrain")
+@login_required_api
+def api_math_retrain():
+    """Manually trigger Eigenfaces PCA model retraining from /dataset/*."""
+    try:
+        model_info = engine.retrain_from_dataset()
+        if model_info.get("trained"):
+            save_model_meta(
+                n_components=model_info["n_components"],
+                n_samples=model_info["n_samples"],
+                n_students=model_info["n_students"],
+                explained_variance=model_info["explained_variance_ratio"],
+                model_path=model_info["model_path"],
+            )
+        return jsonify({"ok": True, "model": model_info})
+    except ImportError as exc:
+        return jsonify({"error": f"Math stack not installed: {exc}"}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Retraining failed: {exc}"}), 500
+
+
+@app.get("/api/attendance/today")
+@login_required_api
+def api_attendance_today():
+    """Return today's attendance entries."""
+    records = get_today_attendance()
+    return jsonify({"count": len(records), "records": records})
+
+
+def _csv_safe(value: object) -> str:
+    """Neutralize spreadsheet formula injection when exporting CSV cells."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+
+@app.get("/api/attendance/summary")
+@login_required_api
+def api_attendance_summary():
+    """Return attendance KPI summary including students below 75%."""
+    return jsonify(get_attendance_summary())
+
+
+@app.get("/api/attendance")
+@login_required_api
+def api_attendance_review():
+    """Return filterable attendance records + live KPI summary."""
+    date_filter = request.args.get("date", "").strip() or None
+    start_date = request.args.get("start_date", "").strip() or None
+    end_date = request.args.get("end_date", "").strip() or None
+    search = request.args.get("q", "").strip() or None
+
+    records = get_attendance_records(
+        date_filter=date_filter,
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
+    )
+    return jsonify(
+        {
+            "count": len(records),
+            "records": records,
+            "summary": get_attendance_summary(),
+        }
+    )
+
+
+@app.patch("/api/attendance/<int:record_id>")
+@login_required_api
+def api_attendance_toggle(record_id: int):
+    """Manual override toggle to edit an existing record's Present/Absent status."""
+    data = request.get_json(silent=True) or {}
+    status = str(data.get("status", "")).strip()
+    try:
+        updated = update_attendance_status_by_id(record_id, status)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    if updated is None:
+        return jsonify({"error": "Attendance record not found."}), 404
+
+    return jsonify(
+        {
+            "ok": True,
+            "record": updated,
+            "summary": get_attendance_summary(),
+        }
+    )
+
+
+@app.put("/api/attendance/override")
+@login_required_api
+def api_attendance_override():
+    """Manual override upsert for any student and date (Present / Absent)."""
+    data = request.get_json(silent=True) or {}
+    raw_id = data.get("student_id")
+    target_date = str(data.get("date", "")).strip() or datetime.now().date().isoformat()
+    status = str(data.get("status", "Present")).strip()
+
+    try:
+        student_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid student_id is required."}), 400
+
+    try:
+        datetime.strptime(target_date, "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"error": "Date must be in YYYY-MM-DD format."}), 400
+
+    try:
+        record = set_attendance_status(student_id, target_date, status)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    return jsonify(
+        {
+            "ok": True,
+            "record": record,
+            "summary": get_attendance_summary(),
+        }
+    )
+
+
+@app.get("/api/attendance/export")
+@login_required_api
+def api_attendance_export():
+    """Download filtered attendance report as a CSV file."""
+    date_filter = request.args.get("date", "").strip() or None
+    start_date = request.args.get("start_date", "").strip() or None
+    end_date = request.args.get("end_date", "").strip() or None
+    search = request.args.get("q", "").strip() or None
+
+    records = get_attendance_records(
+        date_filter=date_filter,
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
+    )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        ["Date", "Time", "Roll Number", "Student Name", "Section", "Department", "Confidence (%)", "Status"]
+    )
+    for row in records:
+        conf = f"{float(row['confidence']):.1f}" if row.get("confidence") is not None else "Manual"
+        writer.writerow(
+            [
+                _csv_safe(row.get("date")),
+                _csv_safe(row.get("time")),
+                _csv_safe(row.get("roll_no")),
+                _csv_safe(row.get("name")),
+                _csv_safe(row.get("section")),
+                _csv_safe(row.get("department")),
+                _csv_safe(conf),
+                _csv_safe(row.get("status")),
+            ]
+        )
+
+    if date_filter:
+        suffix = date_filter
+    elif start_date or end_date:
+        suffix = f"{start_date or 'start'}_to_{end_date or 'latest'}"
+    else:
+        suffix = datetime.now().date().isoformat()
+
+    filename = f"frs-attendance-report-{suffix}.csv"
+    return Response(
+        buffer.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/attendance/session/start")
+@login_required_api
+def api_attendance_session_start():
+    """Initialize a live attendance session and Anti-Spoofing liveness challenge."""
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("liveness_mode", "auto")).strip().lower()
+    session_info = liveness_manager.start_session(mode=mode)
+    model_status = engine.status()
+    return jsonify(
+        {
+            "ok": True,
+            **session_info,
+            "model_trained": model_status["trained"],
+            "n_components": model_status["n_components"],
+            "threshold": model_status["threshold"],
+        }
+    )
+
+
+@app.post("/api/attendance/session/stop")
+@login_required_api
+def api_attendance_session_stop():
+    """Tear down an active attendance liveness session."""
+    data = request.get_json(silent=True) or {}
+    liveness_manager.stop_session(data.get("session_token"))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/attendance/session/next-challenge")
+@login_required_api
+def api_attendance_next_challenge():
+    """Issue a new liveness challenge for the next student."""
+    data = request.get_json(silent=True) or {}
+    refreshed = liveness_manager.reset_for_next_person(data.get("session_token"))
+    if refreshed is None:
+        return jsonify({"error": "Session not found."}), 404
+    return jsonify({"ok": True, **refreshed})
+
+
+@app.post("/api/attendance/recognize")
+@login_required_api
+def api_attendance_recognize():
+    """Project live webcam face(s) into Face Space, run liveness check & auto-mark Present."""
+    data = request.get_json(silent=True) or {}
+    image = data.get("image")
+    session_token = data.get("session_token")
+    if not image:
+        return jsonify({"error": "Missing webcam frame image."}), 400
+
+    try:
+        rec_result = engine.recognize_faces(image)
+    except ImportError as exc:
+        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Recognition error: {exc}"}), 500
+
+    if not rec_result.get("model_trained"):
+        return jsonify(rec_result), 200
+
+    students_map = get_students_map_by_roll()
+    faces = rec_result.get("faces", [])
+    primary_face = faces[0] if faces else None
+
+    # Update server-side Anti-Spoofing Liveness state for the primary detected face
+    liveness_state = liveness_manager.update(
+        token=session_token,
+        primary_face=primary_face,
+        frame_width=rec_result.get("frame_width", 0),
+        frame_height=rec_result.get("frame_height", 0),
+    )
+
+    newly_marked: list[dict] = []
+
+    for face in faces:
+        roll_no = face.get("roll_no")
+        student = students_map.get(roll_no.upper()) if roll_no else None
+        if student is None:
+            face["name"] = "Unknown"
+            face["section"] = ""
+            face["already_marked"] = False
+            face["marked_now"] = False
+            face["liveness_verified"] = False
+            continue
+
+        face["student_id"] = student["id"]
+        face["name"] = student["name"]
+        face["section"] = student.get("section", "")
+
+        already = is_marked_today(student["id"])
+        face["already_marked"] = already
+        face["marked_now"] = False
+        face["liveness_verified"] = bool(liveness_state["verified"])
+
+        # Auto-mark Present only when THIS face passed liveness (primary face) and isn't already marked
+        if face is primary_face and liveness_state["verified"] and not already:
+            try:
+                record = mark_attendance(
+                    student_id=student["id"],
+                    confidence=face["confidence"],
+                    status="Present",
+                )
+                face["marked_now"] = True
+                face["already_marked"] = True
+                newly_marked.append(record)
+            except ValueError:
+                face["already_marked"] = True
+
+    rec_result["liveness"] = liveness_state
+    rec_result["newly_marked"] = newly_marked
+    return jsonify(rec_result)
+
+
+@app.post("/api/attendance/mark")
+@login_required_api
+def api_attendance_mark():
+    """Mark attendance for a student today."""
+    data = request.get_json(silent=True) or {}
+    raw_id = data.get("student_id")
+    if raw_id is None:
+        return jsonify({"error": "student_id is required."}), 400
+    try:
+        student_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "student_id must be a valid integer."}), 400
+
+    confidence = data.get("confidence")
+    if confidence is not None:
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            confidence = None
+
+    status = str(data.get("status", "Present")).strip() or "Present"
+    try:
+        record = mark_attendance(student_id, confidence=confidence, status=status)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+
+    return jsonify({"ok": True, "record": record}), 201
+
+
+@app.get("/api/math/status")
+@login_required_api
+def api_math_status():
+    """Return Eigenface PCA model configuration and math library versions."""
+    return jsonify(
+        {
+            "database": get_system_stats(),
+            "model": engine.status(),
+        }
+    )
+
+
+@app.get("/api/math/student-matrix/<roll_no>")
+@login_required_api
+def api_math_student_matrix(roll_no: str):
+    """Return a student's 100x100 pixel matrix, 10x10 sample grid, and matrix stats."""
+    try:
+        safe_roll = sanitize_roll_no(roll_no)
+        student = get_student_by_roll(safe_roll)
+        data = engine.get_student_matrix_data(safe_roll)
+        data["student"] = student
+        return jsonify(data)
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ImportError as exc:
+        return jsonify({"error": f"OpenCV/NumPy not installed: {exc}"}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Could not load matrix: {exc}"}), 500
+
+
+@app.get("/api/math/eigenfaces")
+@login_required_api
+def api_math_eigenfaces():
+    """Return the class Mean Face, top 6 Eigenfaces, and Eigenvalues chart data."""
+    try:
+        viz = engine.get_eigenfaces_visualization(top_n=6)
+        return jsonify(viz)
+    except ImportError as exc:
+        return jsonify({"error": f"NumPy/OpenCV not installed: {exc}"}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Could not render eigenfaces: {exc}"}), 500
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "1") == "1"
+    print(f"\n  {APP_TITLE}")
+    print(f"  Running on http://127.0.0.1:{port}")
+    print("  Teacher Login: http://127.0.0.1:{}/login (default: admin / frs2026)\n".format(port))
+    app.run(host="127.0.0.1", port=port, debug=debug)

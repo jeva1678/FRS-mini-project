@@ -1,5 +1,7 @@
-Flask>=3.0,<4.0
-gunicorn>=22.0,<24.0
-firebase-admin>=6.5,<7.0
-numpy>=1.26,<3.0
-opencv-python-headless>=4.9,<5.0
+# Core Web Framework
+Flask>=3.0.0
+
+# Image Processing & Facial Recognition Math
+opencv-python-headless>=4.9.0
+numpy>=1.26.0
+scikit-learn>=1.4.0

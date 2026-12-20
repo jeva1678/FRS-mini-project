@@ -1,0 +1,1739 @@
+/**
+ * FRS — Teacher Dashboard controller
+ * Manages sidebar navigation, Enroll Student (Haar Cascade + 20-sample capture +
+ * auto PCA retrain), Take Attendance, Review Attendance, and Math Lab (Eigenfaces).
+ */
+
+const TOTAL_ENROLL_SAMPLES = 20;
+
+const TAB_META = {
+  enroll: {
+    title: "Enroll Student",
+    subtitle: "Capture 20 aligned face samples via OpenCV Haar Cascades and auto-retrain PCA",
+  },
+  attendance: {
+    title: "Take Attendance",
+    subtitle: "Live webcam preview and today's attendance verification log",
+  },
+  review: {
+    title: "Review Attendance",
+    subtitle: "Filter, inspect, and export historical attendance records",
+  },
+  "math-lab": {
+    title: "Math Lab (Eigenfaces)",
+    subtitle: "PCA / SVD formulation, hyperparameters, and math-stack diagnostics",
+  },
+};
+
+const ACTIVE_NAV_CLASS =
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-indigo-600/20 px-3.5 py-2.5 text-left text-sm font-semibold text-indigo-200 ring-1 ring-indigo-500/40 transition";
+const INACTIVE_NAV_CLASS =
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-400 transition hover:bg-slate-900 hover:text-white";
+
+let lastReviewRecords = [];
+
+// Attendance live session state
+let attendanceCameraStream = null;
+let attendanceSessionToken = null;
+let attendanceLoopTimer = null;
+let attendanceBusy = false;
+let sessionEventCount = 0;
+const seenAlreadyMarked = new Set();
+
+// Enroll webcam state
+let enrollCameraStream = null;
+let enrollDetectTimer = null;
+let enrollDetectBusy = false;
+let isEnrolling = false;
+
+// Math Lab interactive state
+let labSourceMatrix = null;
+let labGridCells = [];
+
+function showToast(message, type = "success") {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+
+  const toast = document.createElement("div");
+  toast.className =
+    type === "error"
+      ? "pointer-events-auto rounded-xl border border-rose-500/30 bg-slate-900 px-4 py-3 text-sm text-rose-300 shadow-xl"
+      : "pointer-events-auto rounded-xl border border-emerald-500/30 bg-slate-900 px-4 py-3 text-sm text-emerald-300 shadow-xl";
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 4000);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function apiFetch(url, options = {}) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+
+  if (response.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new Error("Authentication required");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar & Tab Switching
+// ---------------------------------------------------------------------------
+
+const sidebar = document.getElementById("sidebar");
+const backdrop = document.getElementById("sidebar-backdrop");
+
+function closeSidebar() {
+  sidebar?.classList.add("-translate-x-full");
+  backdrop?.classList.add("hidden");
+}
+
+document.getElementById("open-sidebar-btn")?.addEventListener("click", () => {
+  sidebar?.classList.remove("-translate-x-full");
+  backdrop?.classList.remove("hidden");
+});
+document.getElementById("close-sidebar-btn")?.addEventListener("click", closeSidebar);
+backdrop?.addEventListener("click", closeSidebar);
+
+function activateTab(tabKey) {
+  const key = TAB_META[tabKey] ? tabKey : "enroll";
+  const meta = TAB_META[key];
+
+  document.getElementById("page-heading").textContent = meta.title;
+  document.getElementById("page-subheading").textContent = meta.subtitle;
+
+  document.querySelectorAll(".sidebar-tab").forEach((btn) => {
+    const isActive = btn.dataset.tab === key;
+    btn.className = isActive ? ACTIVE_NAV_CLASS : INACTIVE_NAV_CLASS;
+  });
+
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.id !== `panel-${key}`);
+  });
+
+  if (window.location.hash !== `#${key}`) {
+    history.replaceState(null, "", `#${key}`);
+  }
+  closeSidebar();
+
+  // Release inactive tab cameras
+  if (key !== "enroll") stopEnrollCamera();
+  if (key !== "attendance") stopAttendanceCamera();
+
+  if (key === "enroll") {
+    initFilmstrip();
+    loadStudents();
+  }
+  if (key === "attendance") {
+    loadStudents();
+    loadTodayAttendance();
+  }
+  if (key === "review") {
+    loadStudents();
+    const overrideDate = document.getElementById("override-date");
+    if (overrideDate && !overrideDate.value) {
+      overrideDate.value = new Date().toISOString().slice(0, 10);
+    }
+    loadReviewAttendance();
+  }
+  if (key === "math-lab") {
+    loadStudents().then(() => autoSelectFirstLabStudent());
+    loadMathLab();
+  }
+}
+
+document.querySelectorAll(".sidebar-tab").forEach((btn) => {
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+});
+
+// ---------------------------------------------------------------------------
+// Auth Profile & Logout
+// ---------------------------------------------------------------------------
+
+async function loadTeacherProfile() {
+  try {
+    const { teacher } = await apiFetch("/api/auth/me");
+    const initials = (teacher.full_name || teacher.username || "T")
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("");
+    document.getElementById("teacher-avatar").textContent = initials || "T";
+    document.getElementById("teacher-name").textContent = teacher.full_name;
+    document.getElementById("teacher-meta").textContent =
+      `@${teacher.username} · ${teacher.department}`;
+  } catch {
+    // apiFetch already redirects on 401
+  }
+}
+
+document.getElementById("logout-btn")?.addEventListener("click", async () => {
+  stopEnrollCamera();
+  stopAttendanceCamera();
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } finally {
+    window.location.href = "/login";
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Enroll Student: 20-Sample Filmstrip & Live Haar Cascade Webcam
+// ---------------------------------------------------------------------------
+
+const enrollVideo = document.getElementById("enroll-video");
+const enrollOverlay = document.getElementById("enroll-overlay");
+const enrollPlaceholder = document.getElementById("enroll-camera-placeholder");
+const enrollStartCamBtn = document.getElementById("enroll-start-cam-btn");
+const enrollStopCamBtn = document.getElementById("enroll-stop-cam-btn");
+const haarBadge = document.getElementById("haar-status-badge");
+const filmstripEl = document.getElementById("sample-filmstrip");
+const filmstripCountEl = document.getElementById("filmstrip-count");
+
+const captureCanvas = document.createElement("canvas");
+
+function initFilmstrip(forceReset = false) {
+  if (!filmstripEl) return;
+  if (!forceReset && filmstripEl.children.length === TOTAL_ENROLL_SAMPLES) return;
+
+  filmstripEl.innerHTML = Array.from({ length: TOTAL_ENROLL_SAMPLES }, (_, idx) => {
+    const label = String(idx + 1).padStart(2, "0");
+    return `
+      <div
+        id="sample-slot-${idx + 1}"
+        class="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-slate-800 bg-slate-950 font-mono-math text-[10px] text-slate-600"
+      >
+        ${label}
+      </div>`;
+  }).join("");
+  if (filmstripCountEl) filmstripCountEl.textContent = `0 / ${TOTAL_ENROLL_SAMPLES}`;
+}
+
+function setSampleSlot(index1Based, dataUrl) {
+  const slot = document.getElementById(`sample-slot-${index1Based}`);
+  if (!slot) return;
+  slot.className =
+    "relative aspect-square overflow-hidden rounded-lg border border-emerald-500/40 bg-slate-950";
+  slot.innerHTML = `<img src="${dataUrl}" alt="Sample ${index1Based}" class="h-full w-full object-cover" />`;
+  if (filmstripCountEl) filmstripCountEl.textContent = `${index1Based} / ${TOTAL_ENROLL_SAMPLES}`;
+}
+
+function setHaarBadge(state, text) {
+  if (!haarBadge) return;
+  const styles = {
+    off: "bg-slate-800 text-slate-400 ring-slate-700",
+    searching: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+    locked: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+    capturing: "bg-sky-500/15 text-sky-300 ring-sky-500/30",
+    error: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
+  };
+  haarBadge.className = `rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 ${styles[state] || styles.off}`;
+  haarBadge.textContent = text;
+}
+
+function grabEnrollFrameDataUrl(maxWidth = 640, quality = 0.78) {
+  if (!enrollVideo || !enrollVideo.videoWidth || !enrollVideo.videoHeight) return null;
+  const scale = Math.min(1, maxWidth / enrollVideo.videoWidth);
+  const w = Math.round(enrollVideo.videoWidth * scale);
+  const h = Math.round(enrollVideo.videoHeight * scale);
+  captureCanvas.width = w;
+  captureCanvas.height = h;
+  const ctx = captureCanvas.getContext("2d");
+  ctx.drawImage(enrollVideo, 0, 0, w, h);
+  return captureCanvas.toDataURL("image/jpeg", quality);
+}
+
+function drawFaceOverlay(box, frameWidth, frameHeight, labelText = "Face Locked") {
+  if (!enrollOverlay) return;
+  const rect = enrollOverlay.getBoundingClientRect();
+  const displayW = Math.max(1, Math.round(rect.width));
+  const displayH = Math.max(1, Math.round(rect.height));
+  if (enrollOverlay.width !== displayW || enrollOverlay.height !== displayH) {
+    enrollOverlay.width = displayW;
+    enrollOverlay.height = displayH;
+  }
+
+  const ctx = enrollOverlay.getContext("2d");
+  ctx.clearRect(0, 0, displayW, displayH);
+
+  if (!box || !frameWidth || !frameHeight) return;
+
+  // Compute object-cover scaling to align box accurately with video frame
+  const scale = Math.max(displayW / frameWidth, displayH / frameHeight);
+  const offsetX = (displayW - frameWidth * scale) / 2;
+  const offsetY = (displayH - frameHeight * scale) / 2;
+
+  const x = box.x * scale + offsetX;
+  const y = box.y * scale + offsetY;
+  const w = box.w * scale;
+  const h = box.h * scale;
+
+  ctx.strokeStyle = "#34d399";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x, y, w, h);
+
+  // Corner brackets
+  const c = Math.min(20, w * 0.2, h * 0.2);
+  ctx.strokeStyle = "#a7f3d0";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y + c); ctx.lineTo(x, y); ctx.lineTo(x + c, y);
+  ctx.moveTo(x + w - c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + c);
+  ctx.moveTo(x, y + h - c); ctx.lineTo(x, y + h); ctx.lineTo(x + c, y + h);
+  ctx.moveTo(x + w - c, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - c);
+  ctx.stroke();
+
+  // Label pill
+  ctx.font = "600 12px 'JetBrains Mono', monospace";
+  const textW = ctx.measureText(labelText).width;
+  const pillY = Math.max(6, y - 24);
+  ctx.fillStyle = "rgba(16, 185, 129, 0.9)";
+  ctx.fillRect(x, pillY, textW + 14, 20);
+  ctx.fillStyle = "#022c22";
+  ctx.fillText(labelText, x + 7, pillY + 14);
+}
+
+function clearOverlay() {
+  if (!enrollOverlay) return;
+  const ctx = enrollOverlay.getContext("2d");
+  ctx?.clearRect(0, 0, enrollOverlay.width, enrollOverlay.height);
+}
+
+async function runHaarDetectionTick() {
+  if (!enrollCameraStream || enrollDetectBusy || isEnrolling) return;
+  const frameUrl = grabEnrollFrameDataUrl(480, 0.6);
+  if (!frameUrl) return;
+
+  enrollDetectBusy = true;
+  try {
+    const res = await apiFetch("/api/enroll/detect", {
+      method: "POST",
+      body: JSON.stringify({ image: frameUrl }),
+    });
+    if (!enrollCameraStream || isEnrolling) return;
+    if (res.detected && res.box) {
+      drawFaceOverlay(res.box, res.frame_width, res.frame_height, "Haar Face Lock");
+      setHaarBadge("locked", res.count > 1 ? `${res.count} Faces Detected` : "Face Detected");
+    } else {
+      clearOverlay();
+      setHaarBadge("searching", "Searching for Face…");
+    }
+  } catch (err) {
+    if (!isEnrolling) {
+      setHaarBadge("error", err.message.includes("OpenCV") ? "OpenCV Missing" : "Detect Error");
+    }
+  } finally {
+    enrollDetectBusy = false;
+  }
+}
+
+function startHaarDetectionLoop() {
+  stopHaarDetectionLoop();
+  runHaarDetectionTick();
+  enrollDetectTimer = setInterval(runHaarDetectionTick, 420);
+}
+
+function stopHaarDetectionLoop() {
+  if (enrollDetectTimer) {
+    clearInterval(enrollDetectTimer);
+    enrollDetectTimer = null;
+  }
+}
+
+async function startEnrollCamera() {
+  if (enrollCameraStream) return true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast("Camera API is not supported in this browser.", "error");
+    return false;
+  }
+  try {
+    enrollCameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      audio: false,
+    });
+    enrollVideo.srcObject = enrollCameraStream;
+    await enrollVideo.play().catch(() => {});
+    enrollVideo.classList.remove("hidden");
+    enrollOverlay.classList.remove("hidden");
+    enrollPlaceholder.classList.add("hidden");
+    enrollStartCamBtn.disabled = true;
+    enrollStopCamBtn.disabled = false;
+    setHaarBadge("searching", "Searching for Face…");
+    startHaarDetectionLoop();
+    return true;
+  } catch (err) {
+    setHaarBadge("error", "Camera Blocked");
+    showToast(`Camera access denied: ${err.message}`, "error");
+    return false;
+  }
+}
+
+function stopEnrollCamera() {
+  stopHaarDetectionLoop();
+  clearOverlay();
+  if (enrollCameraStream) {
+    enrollCameraStream.getTracks().forEach((track) => track.stop());
+    enrollCameraStream = null;
+  }
+  if (enrollVideo) {
+    enrollVideo.srcObject = null;
+    enrollVideo.classList.add("hidden");
+  }
+  enrollOverlay?.classList.add("hidden");
+  enrollPlaceholder?.classList.remove("hidden");
+  if (enrollStartCamBtn) enrollStartCamBtn.disabled = false;
+  if (enrollStopCamBtn) enrollStopCamBtn.disabled = true;
+  setHaarBadge("off", "Camera Off");
+}
+
+enrollStartCamBtn?.addEventListener("click", startEnrollCamera);
+enrollStopCamBtn?.addEventListener("click", stopEnrollCamera);
+
+// ---------------------------------------------------------------------------
+// Capture & Enroll Workflow (20 Aligned Samples + Auto PCA Retrain)
+// ---------------------------------------------------------------------------
+
+document.getElementById("enroll-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (isEnrolling) return;
+
+  const nameInput = document.getElementById("stu-name");
+  const rollInput = document.getElementById("stu-roll");
+  const sectionInput = document.getElementById("stu-section");
+  const submitBtn = document.getElementById("capture-enroll-btn");
+  const submitLabel = document.getElementById("capture-enroll-label");
+  const progressCard = document.getElementById("enroll-progress-card");
+  const stageLabel = document.getElementById("enroll-stage-label");
+  const sampleCounter = document.getElementById("enroll-sample-counter");
+  const progressBar = document.getElementById("enroll-progress-bar");
+  const mathTelemetry = document.getElementById("enroll-math-telemetry");
+  const resultCard = document.getElementById("enroll-result-card");
+
+  const name = nameInput.value.trim();
+  const rollNo = rollInput.value.trim().toUpperCase();
+  const section = sectionInput.value.trim().toUpperCase();
+
+  resultCard.classList.add("hidden");
+  resultCard.innerHTML = "";
+
+  // 1. Validate inputs & roll number uniqueness BEFORE starting webcam capture
+  try {
+    const validated = await apiFetch("/api/enroll/validate", {
+      method: "POST",
+      body: JSON.stringify({ name, roll_no: rollNo, section }),
+    });
+    rollInput.value = validated.roll_no;
+    sectionInput.value = validated.section;
+  } catch (err) {
+    showToast(err.message, "error");
+    return;
+  }
+
+  // 2. Ensure webcam is running
+  const camOk = await startEnrollCamera();
+  if (!camOk) return;
+  await sleep(300);
+
+  // 3. Begin 20-sample guided capture loop
+  isEnrolling = true;
+  stopHaarDetectionLoop();
+  initFilmstrip(true);
+  progressCard.classList.remove("hidden");
+  progressBar.style.width = "0%";
+  sampleCounter.textContent = `0 / ${TOTAL_ENROLL_SAMPLES}`;
+  stageLabel.textContent = "Capturing & preprocessing aligned face samples…";
+  submitBtn.disabled = true;
+  submitLabel.textContent = "Capturing Samples…";
+  setHaarBadge("capturing", "Capturing 0 / 20");
+
+  const collectedSamples = [];
+  let attempts = 0;
+  const maxAttempts = 90;
+
+  try {
+    while (collectedSamples.length < TOTAL_ENROLL_SAMPLES && attempts < maxAttempts) {
+      attempts += 1;
+      const frameUrl = grabEnrollFrameDataUrl(640, 0.8);
+      if (!frameUrl) {
+        await sleep(150);
+        continue;
+      }
+
+      const response = await fetch("/api/enroll/sample", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ image: frameUrl }),
+      });
+
+      if (response.status === 401) {
+        window.location.href = "/login?next=/enroll";
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 422) {
+        // No face in this frame — keep prompting and retrying cleanly
+        clearOverlay();
+        stageLabel.textContent = "Hold still — face not detected, retrying…";
+        setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
+        await sleep(180);
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(data.error || "Sample preprocessing failed.");
+      }
+
+      collectedSamples.push(data.preview_b64);
+      const count = collectedSamples.length;
+      const pct = Math.round((count / TOTAL_ENROLL_SAMPLES) * 100);
+
+      drawFaceOverlay(
+        data.box,
+        data.frame_width,
+        data.frame_height,
+        `Captured ${count}/${TOTAL_ENROLL_SAMPLES}`
+      );
+      setSampleSlot(count, data.preview_b64);
+      progressBar.style.width = `${pct}%`;
+      sampleCounter.textContent = `${count} / ${TOTAL_ENROLL_SAMPLES}`;
+      stageLabel.textContent = `Normalizing sample ${count} of ${TOTAL_ENROLL_SAMPLES}…`;
+      setHaarBadge("capturing", `Capturing ${count} / ${TOTAL_ENROLL_SAMPLES}`);
+      mathTelemetry.textContent =
+        `Matrix: ${data.matrix_shape[0]}×${data.matrix_shape[1]} · ` +
+        `Vector: ${Number(data.vector_dim).toLocaleString()}-D · ` +
+        `Align: ${data.aligned ? `${data.rotation_deg}°` : "level"} · ` +
+        `μ=${data.mean_intensity}, σ=${data.std_intensity}`;
+
+      await sleep(140);
+    }
+
+    if (collectedSamples.length < TOTAL_ENROLL_SAMPLES) {
+      throw new Error(
+        `Only captured ${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES} faces. Ensure good lighting and face the camera.`
+      );
+    }
+
+    // 4. Persist to SQLite + /dataset/<roll_no>/ + auto-retrain PCA Eigenfaces
+    stageLabel.textContent = "Saving matrices & retraining Eigenfaces (PCA)…";
+    submitLabel.textContent = "Retraining PCA…";
+
+    const enrolled = await apiFetch("/api/enroll/complete", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        roll_no: rollInput.value.trim().toUpperCase(),
+        section: sectionInput.value.trim().toUpperCase(),
+        samples: collectedSamples,
+      }),
+    });
+
+    const m = enrolled.model || {};
+    stageLabel.textContent = "Enrollment complete & PCA model updated!";
+    setHaarBadge("locked", "Enrollment Complete");
+
+    const modelSummary = m.trained
+      ? `PCA retrained: ${m.n_components} eigenfaces, ${m.n_samples} total samples across ${m.n_students} student${m.n_students === 1 ? "" : "s"}, ${m.explained_variance}% variance explained.`
+      : `Saved samples (${m.reason || m.error || "awaiting more samples for PCA"}).`;
+
+    resultCard.innerHTML = `
+      <p class="font-semibold text-emerald-300">✓ Enrolled ${escapeHtml(enrolled.student.name)} (${escapeHtml(enrolled.student.roll_no)} · ${escapeHtml(enrolled.student.section)})</p>
+      <p class="mt-1 text-emerald-100/90">Stored ${enrolled.dataset.saved_count} standardized 100×100 matrices &amp; vectors in <code class="font-mono-math">${escapeHtml(enrolled.dataset.dataset_path)}/</code></p>
+      <p class="mt-1 text-emerald-200/80">${escapeHtml(modelSummary)}</p>
+    `;
+    resultCard.classList.remove("hidden");
+
+    nameInput.value = "";
+    rollInput.value = "";
+    sectionInput.value = "";
+    showToast(`Enrolled ${enrolled.student.name} & retrained Eigenfaces model.`);
+    loadStudents();
+  } catch (err) {
+    stageLabel.textContent = "Enrollment interrupted";
+    setHaarBadge("error", "Capture Stopped");
+    showToast(err.message, "error");
+  } finally {
+    isEnrolling = false;
+    submitBtn.disabled = false;
+    submitLabel.textContent = "Capture & Enroll";
+    if (enrollCameraStream) startHaarDetectionLoop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Enrolled Students Table
+// ---------------------------------------------------------------------------
+
+async function loadStudents() {
+  const tbody = document.getElementById("students-table-body");
+  const countLabel = document.getElementById("students-count-label");
+  const select = document.getElementById("manual-student-select");
+  const overrideSelect = document.getElementById("override-student-select");
+  const labSelect = document.getElementById("lab-student-select");
+
+  try {
+    const data = await apiFetch("/api/students");
+    const students = data.students || [];
+    countLabel.textContent = `${students.length} student${students.length === 1 ? "" : "s"} enrolled`;
+
+    const optionsHtml =
+      `<option value="">Select enrolled student…</option>` +
+      students
+        .map(
+          (s) =>
+            `<option value="${s.id}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${escapeHtml(s.section || s.department)})</option>`
+        )
+        .join("");
+
+    if (select) select.innerHTML = optionsHtml;
+    if (overrideSelect) overrideSelect.innerHTML = optionsHtml;
+    if (labSelect) {
+      const prev = labSelect.value;
+      labSelect.innerHTML =
+        `<option value="">Select enrolled student…</option>` +
+        students
+          .map(
+            (s) =>
+              `<option value="${escapeHtml(s.roll_no)}" data-samples="${Number(s.sample_count || 0)}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${Number(s.sample_count || 0)} samples)</option>`
+          )
+          .join("");
+      if (prev && students.some((s) => s.roll_no === prev)) {
+        labSelect.value = prev;
+      }
+    }
+
+    if (students.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="px-4 py-8 text-center text-xs text-slate-500">
+            No students enrolled yet. Fill in Name, Roll Number &amp; Section, then click "Capture &amp; Enroll".
+          </td>
+        </tr>`;
+      return;
+    }
+
+    tbody.innerHTML = students
+      .map(
+        (s) => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="px-4 py-3 font-mono-math text-xs text-indigo-300">${escapeHtml(s.roll_no)}</td>
+          <td class="px-4 py-3 font-medium text-white">${escapeHtml(s.name)}</td>
+          <td class="px-4 py-3 font-mono-math text-xs text-sky-300">${escapeHtml(s.section || "—")}</td>
+          <td class="px-4 py-3">
+            <span class="rounded-full bg-slate-800 px-2.5 py-0.5 font-mono-math text-xs text-slate-200 ring-1 ring-slate-700">
+              ${Number(s.sample_count || 0)}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-400">${escapeHtml(s.created_at || "")}</td>
+          <td class="px-4 py-3 text-right">
+            <button
+              type="button"
+              data-delete-student="${s.id}"
+              class="rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+            >
+              Remove
+            </button>
+          </td>
+        </tr>`
+      )
+      .join("");
+
+    tbody.querySelectorAll("[data-delete-student]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-delete-student");
+        try {
+          await apiFetch(`/api/students/${id}`, { method: "DELETE" });
+          showToast("Student removed, dataset cleaned, and PCA model updated.");
+          loadStudents();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-xs text-rose-300">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.getElementById("refresh-students-btn")?.addEventListener("click", loadStudents);
+
+// ---------------------------------------------------------------------------
+// Take Attendance Tab (PCA Eigenfaces + Bounding Box Overlay + Liveness)
+// ---------------------------------------------------------------------------
+
+const videoEl = document.getElementById("attendance-video");
+const attendanceOverlay = document.getElementById("attendance-overlay");
+const placeholderEl = document.getElementById("camera-placeholder");
+const startSessionBtn = document.getElementById("start-session-btn");
+const stopSessionBtn = document.getElementById("stop-session-btn");
+const livenessModeSelect = document.getElementById("liveness-mode-select");
+const livenessPromptText = document.getElementById("liveness-prompt-text");
+const livenessBadge = document.getElementById("liveness-status-badge");
+const livenessProgressBar = document.getElementById("liveness-progress-bar");
+const nextChallengeBtn = document.getElementById("next-challenge-btn");
+const pcaTelemetryEl = document.getElementById("pca-live-telemetry");
+const sessionLogEl = document.getElementById("session-activity-log");
+
+const attendanceCanvas = document.createElement("canvas");
+
+function appendSessionLog(message, tone = "info") {
+  if (!sessionLogEl) return;
+  if (sessionEventCount === 0) sessionLogEl.innerHTML = "";
+  sessionEventCount += 1;
+  const now = new Date().toLocaleTimeString();
+  const colors = {
+    marked: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    dup: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+    warn: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    info: "border-slate-800 bg-slate-950/70 text-slate-300",
+  };
+  const row = document.createElement("div");
+  row.className = `rounded-lg border px-3 py-2 ${colors[tone] || colors.info}`;
+  row.textContent = `[${now}] ${message}`;
+  sessionLogEl.prepend(row);
+  while (sessionLogEl.children.length > 20) {
+    sessionLogEl.lastChild.remove();
+  }
+}
+
+function updateLivenessUI(state) {
+  if (!state) return;
+  if (livenessPromptText && state.prompt) {
+    livenessPromptText.textContent = state.prompt;
+  }
+  if (livenessProgressBar) {
+    livenessProgressBar.style.width = `${state.progress ?? 0}%`;
+  }
+  if (!livenessBadge) return;
+
+  const badgeMap = {
+    verified: { cls: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30", label: "Liveness Verified" },
+    eyes_closed: { cls: "bg-sky-500/15 text-sky-300 ring-sky-500/30", label: "Blink Detected…" },
+    eyes_open: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Ready for Blink" },
+    awaiting_blink: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Blink Now" },
+    turning: { cls: "bg-sky-500/15 text-sky-300 ring-sky-500/30", label: "Turning…" },
+    awaiting_turn: { cls: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30", label: "Turn Head" },
+    hold_steady: { cls: "bg-amber-500/15 text-amber-300 ring-amber-500/30", label: "Hold Steady" },
+    align_eyes: { cls: "bg-amber-500/15 text-amber-300 ring-amber-500/30", label: "Face Camera" },
+    waiting: { cls: "bg-slate-800 text-slate-300 ring-slate-700", label: "Monitoring" },
+    inactive: { cls: "bg-slate-800 text-slate-400 ring-slate-700", label: "Idle" },
+  };
+  const info = badgeMap[state.stage] || badgeMap.waiting;
+  livenessBadge.className = `rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${info.cls}`;
+  livenessBadge.textContent = info.label;
+}
+
+function clearAttendanceOverlay() {
+  if (!attendanceOverlay) return;
+  const ctx = attendanceOverlay.getContext("2d");
+  ctx?.clearRect(0, 0, attendanceOverlay.width, attendanceOverlay.height);
+}
+
+function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
+  if (!attendanceOverlay) return;
+  const rect = attendanceOverlay.getBoundingClientRect();
+  const displayW = Math.max(1, Math.round(rect.width));
+  const displayH = Math.max(1, Math.round(rect.height));
+  if (attendanceOverlay.width !== displayW || attendanceOverlay.height !== displayH) {
+    attendanceOverlay.width = displayW;
+    attendanceOverlay.height = displayH;
+  }
+
+  const ctx = attendanceOverlay.getContext("2d");
+  ctx.clearRect(0, 0, displayW, displayH);
+  if (!faces || !faces.length || !frameWidth || !frameHeight) return;
+
+  const scale = Math.max(displayW / frameWidth, displayH / frameHeight);
+  const offsetX = (displayW - frameWidth * scale) / 2;
+  const offsetY = (displayH - frameHeight * scale) / 2;
+
+  faces.forEach((face) => {
+    const b = face.box;
+    // Mirror X coordinate to match `-scale-x-100` video preview
+    const x = displayW - ((b.x + b.w) * scale + offsetX);
+    const y = b.y * scale + offsetY;
+    const w = b.w * scale;
+    const h = b.h * scale;
+
+    let stroke = "#f43f5e"; // Unknown (rose)
+    let pillBg = "rgba(244, 63, 94, 0.92)";
+    let pillText = "#fff1f2";
+    let line1 = "Unknown Face";
+    let line2 = `d=${face.distance} > ${face.threshold}`;
+
+    if (face.matched) {
+      if (face.marked_now || face.already_marked) {
+        stroke = "#34d399"; // Emerald (Marked / Present)
+        pillBg = "rgba(16, 185, 129, 0.92)";
+        pillText = "#022c22";
+        line1 = `${face.name} (${face.roll_no})`;
+        line2 = `${Number(face.confidence).toFixed(1)}% · ${face.marked_now ? "Marked Present" : "Already Present"}`;
+      } else {
+        stroke = "#38bdf8"; // Sky (Matched, awaiting liveness)
+        pillBg = "rgba(56, 189, 248, 0.92)";
+        pillText = "#082f49";
+        line1 = `${face.name} (${face.roll_no})`;
+        line2 = `${Number(face.confidence).toFixed(1)}% · Verify Liveness`;
+      }
+    }
+
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x, y, w, h);
+
+    // Draw crisp label card above (or below if near top edge)
+    ctx.font = "600 12px 'Inter', sans-serif";
+    const w1 = ctx.measureText(line1).width;
+    ctx.font = "500 11px 'JetBrains Mono', monospace";
+    const w2 = ctx.measureText(line2).width;
+    const boxW = Math.max(w1, w2) + 18;
+    const boxH = 40;
+    const labelX = Math.max(6, Math.min(displayW - boxW - 6, x));
+    const labelY = y - boxH - 6 >= 6 ? y - boxH - 6 : Math.min(displayH - boxH - 6, y + h + 6);
+
+    ctx.fillStyle = pillBg;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(labelX, labelY, boxW, boxH, 7);
+    } else {
+      ctx.rect(labelX, labelY, boxW, boxH);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = pillText;
+    ctx.font = "600 12px 'Inter', sans-serif";
+    ctx.fillText(line1, labelX + 9, labelY + 16);
+    ctx.font = "500 11px 'JetBrains Mono', monospace";
+    ctx.fillText(line2, labelX + 9, labelY + 32);
+  });
+}
+
+function grabAttendanceFrameUrl(maxWidth = 640, quality = 0.72) {
+  if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) return null;
+  const scale = Math.min(1, maxWidth / videoEl.videoWidth);
+  const w = Math.round(videoEl.videoWidth * scale);
+  const h = Math.round(videoEl.videoHeight * scale);
+  attendanceCanvas.width = w;
+  attendanceCanvas.height = h;
+  const ctx = attendanceCanvas.getContext("2d");
+  ctx.drawImage(videoEl, 0, 0, w, h);
+  return attendanceCanvas.toDataURL("image/jpeg", quality);
+}
+
+async function runAttendanceTick() {
+  if (!attendanceCameraStream || !attendanceSessionToken || attendanceBusy) return;
+  const frameUrl = grabAttendanceFrameUrl();
+  if (!frameUrl) return;
+
+  attendanceBusy = true;
+  try {
+    const res = await apiFetch("/api/attendance/recognize", {
+      method: "POST",
+      body: JSON.stringify({
+        image: frameUrl,
+        session_token: attendanceSessionToken,
+      }),
+    });
+    if (!attendanceCameraStream || !attendanceSessionToken) return;
+
+    if (!res.model_trained) {
+      clearAttendanceOverlay();
+      pcaTelemetryEl.textContent = "Eigenfaces model not trained yet — enroll a student first.";
+      return;
+    }
+
+    const faces = res.faces || [];
+    drawAttendanceOverlays(faces, res.frame_width, res.frame_height);
+    if (res.liveness) updateLivenessUI(res.liveness);
+
+    if (faces.length > 0) {
+      const f = faces[0];
+      const coords = (f.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
+      pcaTelemetryEl.textContent =
+        `w=[${coords}, …] · d=${f.distance} / ${f.threshold} · Conf: ${f.confidence}% · Eyes: ${f.eyes_detected}`;
+    } else {
+      pcaTelemetryEl.textContent =
+        `Face Space: awaiting face · Threshold: ${res.threshold} · Eigenfaces: ${res.n_components}`;
+    }
+
+    // Handle newly marked attendance records
+    if (Array.isArray(res.newly_marked) && res.newly_marked.length > 0) {
+      res.newly_marked.forEach((rec) => {
+        showToast(`Marked Present: ${rec.name} (${rec.roll_no}) — ${Number(rec.confidence || 0).toFixed(1)}%`);
+        appendSessionLog(
+          `${rec.name} (${rec.roll_no}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%`,
+          "marked"
+        );
+      });
+      loadTodayAttendance();
+    } else {
+      faces.forEach((f) => {
+        if (f.matched && f.already_marked && !f.marked_now && !seenAlreadyMarked.has(f.roll_no)) {
+          seenAlreadyMarked.add(f.roll_no);
+          appendSessionLog(`${f.name} (${f.roll_no}) already marked today (duplicate prevented)`, "dup");
+        }
+      });
+    }
+  } catch (err) {
+    pcaTelemetryEl.textContent = err.message;
+  } finally {
+    attendanceBusy = false;
+  }
+}
+
+async function startAttendanceSession() {
+  if (attendanceCameraStream) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast("Camera API is not supported in this browser.", "error");
+    return;
+  }
+
+  try {
+    const mode = livenessModeSelect?.value || "auto";
+    const session = await apiFetch("/api/attendance/session/start", {
+      method: "POST",
+      body: JSON.stringify({ liveness_mode: mode }),
+    });
+    if (!session.model_trained) {
+      showToast("No trained Eigenfaces model yet. Enroll at least one student first.", "error");
+    }
+
+    attendanceCameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      audio: false,
+    });
+    videoEl.srcObject = attendanceCameraStream;
+    await videoEl.play().catch(() => {});
+    videoEl.classList.remove("hidden");
+    attendanceOverlay.classList.remove("hidden");
+    placeholderEl.classList.add("hidden");
+
+    attendanceSessionToken = session.session_token;
+    seenAlreadyMarked.clear();
+    startSessionBtn.disabled = true;
+    stopSessionBtn.disabled = false;
+    nextChallengeBtn.disabled = false;
+    livenessModeSelect.disabled = true;
+
+    updateLivenessUI(session);
+    appendSessionLog(`Attendance session started (${mode} liveness mode)`, "info");
+    showToast("Attendance session started.");
+
+    runAttendanceTick();
+    attendanceLoopTimer = setInterval(runAttendanceTick, 480);
+  } catch (err) {
+    stopAttendanceCamera();
+    showToast(`Could not start session: ${err.message}`, "error");
+  }
+}
+
+function stopAttendanceCamera() {
+  if (attendanceLoopTimer) {
+    clearInterval(attendanceLoopTimer);
+    attendanceLoopTimer = null;
+  }
+  clearAttendanceOverlay();
+
+  if (attendanceSessionToken) {
+    const token = attendanceSessionToken;
+    attendanceSessionToken = null;
+    fetch("/api/attendance/session/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_token: token }),
+    }).catch(() => {});
+  }
+
+  if (attendanceCameraStream) {
+    attendanceCameraStream.getTracks().forEach((track) => track.stop());
+    attendanceCameraStream = null;
+  }
+  if (videoEl) {
+    videoEl.srcObject = null;
+    videoEl.classList.add("hidden");
+  }
+  attendanceOverlay?.classList.add("hidden");
+  placeholderEl?.classList.remove("hidden");
+  if (startSessionBtn) startSessionBtn.disabled = false;
+  if (stopSessionBtn) stopSessionBtn.disabled = true;
+  if (nextChallengeBtn) nextChallengeBtn.disabled = true;
+  if (livenessModeSelect) livenessModeSelect.disabled = false;
+  updateLivenessUI({
+    stage: "inactive",
+    prompt: "Start a session to activate Blink / Head-Turn verification",
+    progress: 0,
+  });
+}
+
+startSessionBtn?.addEventListener("click", startAttendanceSession);
+stopSessionBtn?.addEventListener("click", stopAttendanceCamera);
+
+nextChallengeBtn?.addEventListener("click", async () => {
+  if (!attendanceSessionToken) return;
+  try {
+    const res = await apiFetch("/api/attendance/session/next-challenge", {
+      method: "POST",
+      body: JSON.stringify({ session_token: attendanceSessionToken }),
+    });
+    updateLivenessUI(res);
+    appendSessionLog(`Issued new challenge: ${res.prompt}`, "info");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+async function loadTodayAttendance() {
+  const list = document.getElementById("today-attendance-list");
+  const countLabel = document.getElementById("today-count-label");
+  try {
+    const data = await apiFetch("/api/attendance/today");
+    const records = data.records || [];
+    countLabel.textContent = `${records.length} entr${records.length === 1 ? "y" : "ies"} today`;
+
+    if (records.length === 0) {
+      list.innerHTML = `
+        <p class="rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-500">
+          No attendance marked today yet.
+        </p>`;
+      return;
+    }
+
+    list.innerHTML = records
+      .map(
+        (r) => `
+        <div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
+          <div>
+            <p class="text-sm font-medium text-white">${escapeHtml(r.name)}</p>
+            <p class="font-mono-math text-xs text-slate-400">
+              ${escapeHtml(r.roll_no)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time)}
+            </p>
+          </div>
+          <div class="text-right">
+            <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+              ${escapeHtml(r.status)}
+            </span>
+            <p class="mt-1 font-mono-math text-[10px] text-slate-400">
+              ${r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual"}
+            </p>
+          </div>
+        </div>`
+      )
+      .join("");
+  } catch (err) {
+    list.innerHTML = `<p class="text-xs text-rose-300">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+document.getElementById("refresh-today-btn")?.addEventListener("click", loadTodayAttendance);
+
+document.getElementById("manual-attendance-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const select = document.getElementById("manual-student-select");
+  if (!select.value) {
+    showToast("Please select a student first.", "error");
+    return;
+  }
+  try {
+    await apiFetch("/api/attendance/mark", {
+      method: "POST",
+      body: JSON.stringify({ student_id: Number(select.value), status: "Present" }),
+    });
+    showToast("Attendance marked Present.");
+    loadTodayAttendance();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Review Attendance Tab (KPIs, Date Range, Search, Override Toggle, CSV)
+// ---------------------------------------------------------------------------
+
+function buildReviewFilterParams() {
+  const dateVal = document.getElementById("review-date")?.value || "";
+  const startVal = document.getElementById("review-start-date")?.value || "";
+  const endVal = document.getElementById("review-end-date")?.value || "";
+  const qVal = document.getElementById("review-search")?.value.trim() || "";
+
+  const params = new URLSearchParams();
+  if (dateVal) {
+    params.set("date", dateVal);
+  } else {
+    if (startVal) params.set("start_date", startVal);
+    if (endVal) params.set("end_date", endVal);
+  }
+  if (qVal) params.set("q", qVal);
+  return params;
+}
+
+function renderReviewSummary(summary) {
+  if (!summary) return;
+  const totalEl = document.getElementById("rev-kpi-total");
+  const pctEl = document.getElementById("rev-kpi-today-pct");
+  const todaySubEl = document.getElementById("rev-kpi-today-sub");
+  const belowEl = document.getElementById("rev-kpi-below75");
+  const belowSubEl = document.getElementById("rev-kpi-below75-sub");
+  const belowPanel = document.getElementById("below75-panel");
+  const belowList = document.getElementById("below75-list");
+
+  if (totalEl) totalEl.textContent = summary.total_students ?? 0;
+  if (pctEl) pctEl.textContent = `${Number(summary.today_attendance_pct ?? 0).toFixed(1)}%`;
+  if (todaySubEl) {
+    todaySubEl.textContent = `${summary.today_present_count ?? 0} / ${summary.total_students ?? 0} Present today`;
+  }
+  if (belowEl) belowEl.textContent = summary.below_75_count ?? 0;
+  if (belowSubEl) {
+    const days = summary.total_session_days ?? 0;
+    belowSubEl.textContent = `Across ${days} recorded class day${days === 1 ? "" : "s"}`;
+  }
+
+  const flagged = summary.below_75_students || [];
+  if (belowPanel && belowList) {
+    if (flagged.length === 0) {
+      belowPanel.classList.add("hidden");
+      belowList.innerHTML = "";
+    } else {
+      belowPanel.classList.remove("hidden");
+      belowList.innerHTML = flagged
+        .map(
+          (stu) => `
+          <div class="rounded-xl border border-rose-500/35 bg-slate-950/75 p-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-white">${escapeHtml(stu.name)}</p>
+                <p class="font-mono-math text-[11px] text-rose-300">${escapeHtml(stu.roll_no)}${stu.section ? ` · ${escapeHtml(stu.section)}` : ""}</p>
+              </div>
+              <span class="shrink-0 rounded-full bg-rose-500/20 px-2 py-0.5 font-mono-math text-xs font-bold text-rose-300 ring-1 ring-rose-500/40">
+                ${Number(stu.attendance_pct).toFixed(1)}%
+              </span>
+            </div>
+            <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div class="h-full rounded-full bg-rose-500" style="width: ${Math.min(100, Math.max(0, Number(stu.attendance_pct)))}%"></div>
+            </div>
+            <p class="mt-1.5 font-mono-math text-[10px] text-slate-400">
+              ${stu.present_days} / ${stu.total_days} classes attended
+            </p>
+          </div>`
+        )
+        .join("");
+    }
+  }
+}
+
+async function loadReviewAttendance() {
+  const params = buildReviewFilterParams();
+  const tbody = document.getElementById("review-table-body");
+  const countLabel = document.getElementById("review-count-label");
+
+  try {
+    const query = params.toString() ? `?${params.toString()}` : "";
+    const data = await apiFetch(`/api/attendance${query}`);
+    const records = data.records || [];
+    lastReviewRecords = records;
+    countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
+    renderReviewSummary(data.summary);
+
+    if (records.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" class="px-4 py-8 text-center text-xs text-slate-500">
+            No attendance records match the current filters.
+          </td>
+        </tr>`;
+      return;
+    }
+
+    tbody.innerHTML = records
+      .map((r) => {
+        const isPresent = String(r.status).toLowerCase() === "present";
+        const badgeCls = isPresent
+          ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30"
+          : "bg-rose-500/15 text-rose-300 ring-rose-500/30";
+        const toggleBg = isPresent ? "bg-emerald-500" : "bg-rose-500/80";
+        const knobPos = isPresent ? "translate-x-5" : "translate-x-0.5";
+        const nextStatus = isPresent ? "Absent" : "Present";
+        const confText = r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual";
+
+        return `
+          <tr class="hover:bg-slate-800/40">
+            <td class="px-4 py-3 font-mono-math text-xs">${escapeHtml(r.date)}</td>
+            <td class="px-4 py-3 font-mono-math text-xs text-slate-400">${escapeHtml(r.time)}</td>
+            <td class="px-4 py-3 font-mono-math text-xs text-indigo-300">${escapeHtml(r.roll_no)}</td>
+            <td class="px-4 py-3 font-medium text-white">${escapeHtml(r.name)}</td>
+            <td class="px-4 py-3 font-mono-math text-xs text-sky-300">${escapeHtml(r.section || r.department)}</td>
+            <td class="px-4 py-3 font-mono-math text-xs">${confText}</td>
+            <td class="px-4 py-3">
+              <span class="rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${badgeCls}">
+                ${escapeHtml(r.status)}
+              </span>
+            </td>
+            <td class="px-4 py-3 text-right">
+              <button
+                type="button"
+                role="switch"
+                aria-checked="${isPresent}"
+                aria-label="Toggle ${escapeHtml(r.name)} to ${nextStatus}"
+                title="Click to mark ${nextStatus}"
+                data-toggle-record="${r.id}"
+                data-next-status="${nextStatus}"
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${toggleBg}"
+              >
+                <span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${knobPos}"></span>
+              </button>
+            </td>
+          </tr>`;
+      })
+      .join("");
+
+    tbody.querySelectorAll("[data-toggle-record]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const recordId = btn.getAttribute("data-toggle-record");
+        const nextStatus = btn.getAttribute("data-next-status");
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/attendance/${recordId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
+          renderReviewSummary(res.summary);
+          loadReviewAttendance();
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center text-xs text-rose-300">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+// Keep single date and date range mutually exclusive for clear UX
+document.getElementById("review-date")?.addEventListener("change", (event) => {
+  if (event.target.value) {
+    document.getElementById("review-start-date").value = "";
+    document.getElementById("review-end-date").value = "";
+  }
+  loadReviewAttendance();
+});
+["review-start-date", "review-end-date"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("change", (event) => {
+    if (event.target.value) {
+      document.getElementById("review-date").value = "";
+    }
+    loadReviewAttendance();
+  });
+});
+
+let reviewSearchTimer = null;
+document.getElementById("review-search")?.addEventListener("input", () => {
+  clearTimeout(reviewSearchTimer);
+  reviewSearchTimer = setTimeout(loadReviewAttendance, 260);
+});
+
+document.getElementById("review-filter-btn")?.addEventListener("click", loadReviewAttendance);
+document.getElementById("review-clear-btn")?.addEventListener("click", () => {
+  document.getElementById("review-date").value = "";
+  document.getElementById("review-start-date").value = "";
+  document.getElementById("review-end-date").value = "";
+  document.getElementById("review-search").value = "";
+  loadReviewAttendance();
+});
+
+document.getElementById("review-override-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const studentId = document.getElementById("override-student-select").value;
+  const targetDate = document.getElementById("override-date").value;
+  const status = document.getElementById("override-status").value;
+
+  if (!studentId || !targetDate) {
+    showToast("Select a student and date for manual override.", "error");
+    return;
+  }
+
+  try {
+    const res = await apiFetch("/api/attendance/override", {
+      method: "PUT",
+      body: JSON.stringify({
+        student_id: Number(studentId),
+        date: targetDate,
+        status,
+      }),
+    });
+    showToast(`Saved override: ${res.record.name} (${res.record.date}) → ${res.record.status}`);
+    renderReviewSummary(res.summary);
+    loadReviewAttendance();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+document.getElementById("export-csv-btn")?.addEventListener("click", () => {
+  const params = buildReviewFilterParams();
+  const query = params.toString() ? `?${params.toString()}` : "";
+  window.location.href = `/api/attendance/export${query}`;
+  showToast("Downloading CSV attendance report…");
+});
+
+// ---------------------------------------------------------------------------
+// Math Lab (Eigenfaces): Matrix View, Linear Transforms & Eigenvalues Chart
+// ---------------------------------------------------------------------------
+
+function ensureMatrixGridCells() {
+  const gridEl = document.getElementById("lab-matrix-grid");
+  const inspector = document.getElementById("lab-cell-inspector");
+  if (!gridEl) return;
+  if (labGridCells.length === 100) return;
+
+  gridEl.innerHTML = "";
+  labGridCells = [];
+  for (let r = 0; r < 10; r += 1) {
+    for (let c = 0; c < 10; c += 1) {
+      const cell = document.createElement("div");
+      cell.className =
+        "flex aspect-square items-center justify-center rounded-md border border-slate-800/60 font-medium transition-transform hover:scale-110 hover:ring-2 hover:ring-indigo-400";
+      cell.dataset.row = String(r);
+      cell.dataset.col = String(c);
+      cell.addEventListener("mouseenter", () => {
+        if (inspector) {
+          inspector.textContent = `M[${r}, ${c}] = ${cell.textContent}`;
+        }
+      });
+      gridEl.appendChild(cell);
+      labGridCells.push(cell);
+    }
+  }
+}
+
+function drawGrayscaleMatrixOnCanvas(canvasId, matrix100) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas || !matrix100) return;
+  const ctx = canvas.getContext("2d");
+  const imgData = ctx.createImageData(100, 100);
+  const data = imgData.data;
+
+  for (let y = 0; y < 100; y += 1) {
+    const row = matrix100[y];
+    for (let x = 0; x < 100; x += 1) {
+      const v = Math.max(0, Math.min(255, Math.round(row[x])));
+      const idx = (y * 100 + x) * 4;
+      data[idx] = v;
+      data[idx + 1] = v;
+      data[idx + 2] = v;
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function updateMatrixGrid10x10(grid10) {
+  ensureMatrixGridCells();
+  if (!labGridCells.length) return;
+  let k = 0;
+  for (let r = 0; r < 10; r += 1) {
+    for (let c = 0; c < 10; c += 1) {
+      const v = Math.max(0, Math.min(255, Math.round(grid10[r][c])));
+      const cell = labGridCells[k++];
+      cell.textContent = String(v);
+      cell.style.backgroundColor = `rgb(${v}, ${v}, ${v})`;
+      cell.style.color = v > 135 ? "#0f172a" : "#f8fafc";
+    }
+  }
+}
+
+function applyLinearTransformations() {
+  if (!labSourceMatrix) return;
+
+  const angleDeg = Number(document.getElementById("slider-rotate")?.value || 0);
+  const scale = Number(document.getElementById("slider-scale")?.value || 1);
+  const contrast = Number(document.getElementById("slider-contrast")?.value || 1);
+  const brightness = Number(document.getElementById("slider-brightness")?.value || 0);
+
+  document.getElementById("val-rotate").textContent = `${angleDeg}°`;
+  document.getElementById("val-scale").textContent = `${scale.toFixed(2)}×`;
+  document.getElementById("val-contrast").textContent = `${contrast.toFixed(2)}×`;
+  document.getElementById("val-brightness").textContent = `${brightness >= 0 ? "+" : ""}${brightness}`;
+
+  const rad = (angleDeg * Math.PI) / 180;
+  const cosT = Math.cos(rad);
+  const sinT = Math.sin(rad);
+  const cx = 49.5;
+  const cy = 49.5;
+
+  // Update 3x3 Homogeneous Affine Matrix display (rotation + scaling around center)
+  const a = scale * cosT;
+  const b = -scale * sinT;
+  const c = scale * sinT;
+  const d = scale * cosT;
+  const tx = cx - a * cx - b * cy;
+  const ty = cy - c * cx - d * cy;
+
+  const affineEl = document.getElementById("lab-affine-matrix");
+  if (affineEl) {
+    affineEl.innerHTML = `
+      <span>${a.toFixed(2)}</span><span>${b.toFixed(2)}</span><span>${tx.toFixed(1)}</span>
+      <span>${c.toFixed(2)}</span><span>${d.toFixed(2)}</span><span>${ty.toFixed(1)}</span>
+      <span class="text-slate-500">0</span><span class="text-slate-500">0</span><span class="text-slate-500">1</span>`;
+  }
+  const eqEl = document.getElementById("lab-intensity-eq");
+  if (eqEl) {
+    const sign = brightness >= 0 ? "+" : "−";
+    eqEl.textContent = `M′ = clip(${contrast.toFixed(2)}·(M−128) + 128 ${sign} ${Math.abs(brightness)}, 0, 255)`;
+  }
+
+  // Inverse-map each output pixel (x', y') back to source (srcX, srcY) with bilinear interpolation
+  const canvas = document.getElementById("lab-transformed-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const imgData = ctx.createImageData(100, 100);
+  const outPixels = imgData.data;
+
+  const blockSums = Array.from({ length: 10 }, () => new Array(10).fill(0));
+  let sum = 0;
+  let sumSq = 0;
+
+  for (let y = 0; y < 100; y += 1) {
+    const dy = (y - cy) / scale;
+    const br = Math.floor(y / 10);
+    for (let x = 0; x < 100; x += 1) {
+      const dx = (x - cx) / scale;
+      const srcX = cx + dx * cosT + dy * sinT;
+      const srcY = cy - dx * sinT + dy * cosT;
+
+      let sampled = 0;
+      if (srcX >= 0 && srcX <= 99 && srcY >= 0 && srcY <= 99) {
+        const x0 = Math.floor(srcX);
+        const y0 = Math.floor(srcY);
+        const x1 = Math.min(99, x0 + 1);
+        const y1 = Math.min(99, y0 + 1);
+        const fx = srcX - x0;
+        const fy = srcY - y0;
+
+        const v00 = labSourceMatrix[y0][x0];
+        const v10 = labSourceMatrix[y0][x1];
+        const v01 = labSourceMatrix[y1][x0];
+        const v11 = labSourceMatrix[y1][x1];
+        sampled =
+          v00 * (1 - fx) * (1 - fy) +
+          v10 * fx * (1 - fy) +
+          v01 * (1 - fx) * fy +
+          v11 * fx * fy;
+      }
+
+      const vPrime = Math.max(
+        0,
+        Math.min(255, Math.round(contrast * (sampled - 128) + 128 + brightness))
+      );
+      const idx = (y * 100 + x) * 4;
+      outPixels[idx] = vPrime;
+      outPixels[idx + 1] = vPrime;
+      outPixels[idx + 2] = vPrime;
+      outPixels[idx + 3] = 255;
+
+      blockSums[br][Math.floor(x / 10)] += vPrime;
+      sum += vPrime;
+      sumSq += vPrime * vPrime;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  const grid10 = blockSums.map((row) => row.map((s) => Math.round(s / 100)));
+  updateMatrixGrid10x10(grid10);
+
+  const n = 10000;
+  const mean = sum / n;
+  const variance = Math.max(0, sumSq / n - mean * mean);
+  const std = Math.sqrt(variance);
+  const frob = Math.sqrt(sumSq);
+
+  const statsEl = document.getElementById("lab-matrix-stats");
+  if (statsEl) {
+    statsEl.textContent = `μ = ${mean.toFixed(1)} · σ = ${std.toFixed(1)} · ‖M′‖F = ${frob.toFixed(0)}`;
+  }
+}
+
+async function loadStudentMatrix(rollNo) {
+  const emptyEl = document.getElementById("lab-matrix-empty");
+  const contentEl = document.getElementById("lab-matrix-content");
+  if (!rollNo) {
+    labSourceMatrix = null;
+    emptyEl?.classList.remove("hidden");
+    contentEl?.classList.add("hidden");
+    return;
+  }
+
+  try {
+    const data = await apiFetch(`/api/math/student-matrix/${encodeURIComponent(rollNo)}`);
+    labSourceMatrix = data.matrix_100x100;
+    emptyEl?.classList.add("hidden");
+    contentEl?.classList.remove("hidden");
+
+    drawGrayscaleMatrixOnCanvas("lab-original-canvas", labSourceMatrix);
+    applyLinearTransformations();
+  } catch (err) {
+    labSourceMatrix = null;
+    emptyEl?.classList.remove("hidden");
+    contentEl?.classList.add("hidden");
+    showToast(err.message, "error");
+  }
+}
+
+function autoSelectFirstLabStudent() {
+  const labSelect = document.getElementById("lab-student-select");
+  if (!labSelect) return;
+  if (labSelect.value) {
+    loadStudentMatrix(labSelect.value);
+    return;
+  }
+  const options = Array.from(labSelect.options).filter((o) => o.value);
+  const withSamples = options.find((o) => Number(o.dataset.samples || 0) > 0) || options[0];
+  if (withSamples) {
+    labSelect.value = withSamples.value;
+    loadStudentMatrix(withSamples.value);
+  } else {
+    loadStudentMatrix("");
+  }
+}
+
+document.getElementById("lab-student-select")?.addEventListener("change", (event) => {
+  loadStudentMatrix(event.target.value);
+});
+
+["slider-rotate", "slider-scale", "slider-contrast", "slider-brightness"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", applyLinearTransformations);
+});
+
+document.getElementById("lab-reset-sliders-btn")?.addEventListener("click", () => {
+  document.getElementById("slider-rotate").value = "0";
+  document.getElementById("slider-scale").value = "1";
+  document.getElementById("slider-contrast").value = "1";
+  document.getElementById("slider-brightness").value = "0";
+  applyLinearTransformations();
+});
+
+function renderEigenvaluesSvgChart(chartData) {
+  const container = document.getElementById("lab-eigenvalues-chart");
+  if (!container) return;
+  if (!chartData || chartData.length === 0) {
+    container.innerHTML = `<p class="py-6 text-center text-xs text-slate-500">No eigenvalue data available.</p>`;
+    return;
+  }
+
+  const width = Math.max(540, chartData.length * 64 + 80);
+  const height = 240;
+  const padLeft = 48;
+  const padRight = 24;
+  const padTop = 28;
+  const padBottom = 42;
+  const innerW = width - padLeft - padRight;
+  const innerH = height - padTop - padBottom;
+
+  const maxPct = Math.max(10, Math.ceil(Math.max(...chartData.map((d) => d.variance_pct)) / 10) * 10);
+  const slotW = innerW / chartData.length;
+  const barW = Math.min(44, slotW * 0.62);
+
+  // Horizontal grid lines
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1];
+  const gridLines = gridTicks
+    .map((frac) => {
+      const y = padTop + innerH * (1 - frac);
+      const label = `${Math.round(maxPct * frac)}%`;
+      return `
+        <line x1="${padLeft}" y1="${y}" x2="${width - padRight}" y2="${y}" stroke="#1e293b" stroke-dasharray="4 4" />
+        <text x="${padLeft - 8}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="10" font-family="JetBrains Mono, monospace">${label}</text>`;
+    })
+    .join("");
+
+  const bars = chartData
+    .map((item, i) => {
+      const barH = Math.max(2, (item.variance_pct / maxPct) * innerH);
+      const x = padLeft + i * slotW + (slotW - barW) / 2;
+      const y = padTop + innerH - barH;
+      const cx = x + barW / 2;
+      return `
+        <g>
+          <title>${escapeHtml(item.component)}: λ=${item.eigenvalue}, ${item.variance_pct}% variance (cumulative ${item.cumulative_pct}%)</title>
+          <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="6" fill="url(#eigenBarGrad)" />
+          <text x="${cx}" y="${Math.max(14, y - 6)}" text-anchor="middle" fill="#a5b4fc" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">${item.variance_pct.toFixed(1)}%</text>
+          <text x="${cx}" y="${height - 20}" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600" font-family="JetBrains Mono, monospace">${escapeHtml(item.component)}</text>
+          <text x="${cx}" y="${height - 6}" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono, monospace">Σ ${item.cumulative_pct.toFixed(0)}%</text>
+        </g>`;
+    })
+    .join("");
+
+  container.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" class="h-auto w-full min-w-[520px]" role="img" aria-label="Eigenvalues explained variance bar chart">
+      <defs>
+        <linearGradient id="eigenBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="55%" stop-color="#6366f1" />
+          <stop offset="100%" stop-color="#312e81" />
+        </linearGradient>
+      </defs>
+      ${gridLines}
+      <line x1="${padLeft}" y1="${padTop + innerH}" x2="${width - padRight}" y2="${padTop + innerH}" stroke="#334155" />
+      ${bars}
+    </svg>`;
+}
+
+async function loadEigenfacesShowcase() {
+  const emptyEl = document.getElementById("lab-eigen-empty");
+  const contentEl = document.getElementById("lab-eigen-content");
+  const galleryEl = document.getElementById("lab-eigenfaces-gallery");
+  const meanImg = document.getElementById("lab-mean-face-img");
+  const totalVarBadge = document.getElementById("lab-total-variance-badge");
+
+  try {
+    const viz = await apiFetch("/api/math/eigenfaces");
+    if (!viz.trained) {
+      emptyEl?.classList.remove("hidden");
+      contentEl?.classList.add("hidden");
+      return;
+    }
+
+    emptyEl?.classList.add("hidden");
+    contentEl?.classList.remove("hidden");
+
+    if (meanImg && viz.mean_face_b64) {
+      meanImg.src = viz.mean_face_b64;
+    }
+    if (totalVarBadge) {
+      totalVarBadge.textContent = `Total: ${Number(viz.total_explained_pct || 0).toFixed(2)}% variance (${viz.n_components} PCs)`;
+    }
+
+    if (galleryEl) {
+      galleryEl.innerHTML = (viz.eigenfaces || [])
+        .map(
+          (ef) => `
+          <div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-center">
+            <img
+              src="${ef.image_b64}"
+              alt="${escapeHtml(ef.label)}"
+              class="pixelated mx-auto aspect-square w-full rounded-lg border border-slate-700 bg-black object-cover"
+            />
+            <p class="mt-2 text-xs font-bold text-indigo-300">${escapeHtml(ef.component)}</p>
+            <p class="font-mono-math text-[10px] text-slate-300">${ef.variance_pct.toFixed(1)}% var</p>
+            <p class="font-mono-math text-[9px] text-slate-500">λ=${Number(ef.eigenvalue).toExponential(1)}</p>
+          </div>`
+        )
+        .join("");
+    }
+
+    renderEigenvaluesSvgChart(viz.eigenvalues_chart || []);
+  } catch (err) {
+    emptyEl?.classList.remove("hidden");
+    contentEl?.classList.add("hidden");
+    showToast(err.message, "error");
+  }
+}
+
+async function loadMathLab() {
+  try {
+    const data = await apiFetch("/api/math/status");
+    const model = data.model || {};
+    const meta = (data.database && data.database.latest_model) || null;
+
+    document.getElementById("lab-img-size").textContent = model.image_size || "100x100";
+    document.getElementById("lab-components").textContent = meta
+      ? meta.n_components
+      : model.n_components ?? 20;
+    document.getElementById("lab-dataset").textContent = model.dataset_images ?? 0;
+    document.getElementById("lab-model-state").textContent = model.trained ? "Trained" : "Untrained";
+    document.getElementById("lab-threshold").textContent = `Threshold: ${model.threshold ?? 3600.0}`;
+
+    const lastTrainedEl = document.getElementById("lab-last-trained");
+    if (lastTrainedEl) {
+      lastTrainedEl.textContent = meta
+        ? `Last trained: ${meta.trained_at} · ${meta.n_samples} samples · ${(Number(meta.explained_variance || 0) * 100).toFixed(2)}% variance`
+        : "Auto-retrains after every student enrollment.";
+    }
+
+    const libs = model.libraries || {};
+    const container = document.getElementById("lab-libraries");
+    const items = [
+      { key: "opencv", label: "OpenCV (cv2)", role: "Haar Cascades, eye alignment & CLAHE" },
+      { key: "numpy", label: "NumPy", role: "Covariance matrix, eigh() & norms" },
+      { key: "scikit_learn", label: "Scikit-Learn", role: "Math stack validation & utilities" },
+    ];
+    container.innerHTML = items
+      .map(({ key, label, role }) => {
+        const info = libs[key];
+        const ok = Boolean(info && info.installed);
+        const badgeClass = ok
+          ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30"
+          : "bg-amber-500/15 text-amber-300 ring-amber-500/30";
+        const badgeText = ok ? `v${info.version || "ready"}` : "Not installed";
+        return `
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
+            <div>
+              <p class="text-sm font-medium text-white">${label}</p>
+              <p class="text-xs text-slate-400">${role}</p>
+            </div>
+            <span class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${badgeClass}">${escapeHtml(badgeText)}</span>
+          </div>`;
+      })
+      .join("");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+
+  loadEigenfacesShowcase();
+}
+
+document.getElementById("retrain-pca-btn")?.addEventListener("click", async (event) => {
+  const btn = event.currentTarget;
+  btn.disabled = true;
+  btn.textContent = "Retraining…";
+  try {
+    const res = await apiFetch("/api/math/retrain", { method: "POST" });
+    const m = res.model || {};
+    if (m.trained) {
+      showToast(`PCA retrained (${m.n_components} components, ${m.explained_variance}% variance).`);
+    } else {
+      showToast(m.reason || "Not enough samples to train PCA.", "error");
+    }
+    loadMathLab();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Retrain PCA";
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Initialize
+// ---------------------------------------------------------------------------
+
+document.addEventListener("DOMContentLoaded", () => {
+  initFilmstrip();
+  loadTeacherProfile();
+  const initialTab = window.location.hash.replace("#", "") || "enroll";
+  activateTab(initialTab);
+});

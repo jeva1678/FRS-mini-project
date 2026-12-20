@@ -1,2 +1,0 @@
-# Runtime data directory for Render and local deployments.
-# Stores database.db, dataset/<roll_no>/, and eigenfaces_model.npz.
