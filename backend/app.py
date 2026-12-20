@@ -384,6 +384,7 @@ def api_enroll_detect():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
+        print(f"[FRS] /api/enroll/detect error: {exc}", file=sys.stderr)
         return jsonify({"error": f"Detection error: {exc}"}), 500
 
 

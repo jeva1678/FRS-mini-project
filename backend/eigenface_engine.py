@@ -148,23 +148,46 @@ class EigenfaceEngine:
         self._cached_model: dict[str, Any] | None = None
         self._cached_mtime: float = 0.0
 
+    def _resolve_cascade_file(self, filename: str) -> Path | None:
+        """Locate a Haar Cascade XML file across cv2.data and bundled fallbacks."""
+        import cv2
+
+        candidates: list[Path] = []
+        haar_dir = getattr(getattr(cv2, "data", None), "haarcascades", None)
+        if haar_dir:
+            candidates.append(Path(haar_dir) / filename)
+        cv2_dir = Path(cv2.__file__).resolve().parent
+        candidates.append(cv2_dir / "data" / filename)
+        candidates.append(Path(__file__).resolve().parent / "cascades" / filename)
+
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return None
+
     def _load_cascades(self):
         """Lazy-load OpenCV Haar Cascade XML classifiers."""
         import cv2
 
         if self._face_cascade is None:
-            face_xml = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+            face_xml = self._resolve_cascade_file("haarcascade_frontalface_default.xml")
+            if face_xml is None:
+                raise RuntimeError("Haar Cascade XML not found: haarcascade_frontalface_default.xml")
             cascade = cv2.CascadeClassifier(str(face_xml))
             if cascade.empty():
                 raise RuntimeError(f"Failed to load Haar Cascade: {face_xml}")
             self._face_cascade = cascade
 
         if self._eye_cascade is None:
-            eye_xml = Path(cv2.data.haarcascades) / "haarcascade_eye_tree_eyeglasses.xml"
-            if not eye_xml.exists():
-                eye_xml = Path(cv2.data.haarcascades) / "haarcascade_eye.xml"
-            cascade = cv2.CascadeClassifier(str(eye_xml))
-            self._eye_cascade = cascade if not cascade.empty() else False
+            eye_xml = (
+                self._resolve_cascade_file("haarcascade_eye_tree_eyeglasses.xml")
+                or self._resolve_cascade_file("haarcascade_eye.xml")
+            )
+            if eye_xml is not None:
+                cascade = cv2.CascadeClassifier(str(eye_xml))
+                self._eye_cascade = cascade if not cascade.empty() else False
+            else:
+                self._eye_cascade = False
 
         return self._face_cascade, self._eye_cascade
 

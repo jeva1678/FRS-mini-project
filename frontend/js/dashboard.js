@@ -263,15 +263,12 @@ function setHaarBadge(state, text) {
   haarBadge.textContent = text;
 }
 
-function grabEnrollFrameDataUrl(maxWidth = 640, quality = 0.78) {
+function grabEnrollFrameDataUrl(targetWidth = 320, targetHeight = 240, quality = 0.6) {
   if (!enrollVideo || !enrollVideo.videoWidth || !enrollVideo.videoHeight) return null;
-  const scale = Math.min(1, maxWidth / enrollVideo.videoWidth);
-  const w = Math.round(enrollVideo.videoWidth * scale);
-  const h = Math.round(enrollVideo.videoHeight * scale);
-  captureCanvas.width = w;
-  captureCanvas.height = h;
+  captureCanvas.width = targetWidth;
+  captureCanvas.height = targetHeight;
   const ctx = captureCanvas.getContext("2d");
-  ctx.drawImage(enrollVideo, 0, 0, w, h);
+  ctx.drawImage(enrollVideo, 0, 0, targetWidth, targetHeight);
   return captureCanvas.toDataURL("image/jpeg", quality);
 }
 
@@ -333,7 +330,7 @@ function clearOverlay() {
 
 async function runHaarDetectionTick() {
   if (!enrollCameraStream || enrollDetectBusy || isEnrolling) return;
-  const frameUrl = grabEnrollFrameDataUrl(480, 0.6);
+  const frameUrl = grabEnrollFrameDataUrl(320, 240, 0.6);
   if (!frameUrl) return;
 
   enrollDetectBusy = true;
@@ -352,7 +349,9 @@ async function runHaarDetectionTick() {
     }
   } catch (err) {
     if (!isEnrolling) {
-      setHaarBadge("error", err.message.includes("OpenCV") ? "OpenCV Missing" : "Detect Error");
+      const msg = err?.message || "Detection failed";
+      setHaarBadge("error", msg.length > 36 ? `${msg.slice(0, 35)}…` : msg);
+      if (haarBadge) haarBadge.title = msg;
     }
   } finally {
     enrollDetectBusy = false;
@@ -488,7 +487,7 @@ document.getElementById("enroll-form")?.addEventListener("submit", async (event)
   try {
     while (collectedSamples.length < TOTAL_ENROLL_SAMPLES && attempts < maxAttempts) {
       attempts += 1;
-      const frameUrl = grabEnrollFrameDataUrl(640, 0.8);
+      const frameUrl = grabEnrollFrameDataUrl(320, 240, 0.6);
       if (!frameUrl) {
         await sleep(150);
         continue;
@@ -857,15 +856,12 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
   });
 }
 
-function grabAttendanceFrameUrl(maxWidth = 640, quality = 0.72) {
+function grabAttendanceFrameUrl(targetWidth = 320, targetHeight = 240, quality = 0.6) {
   if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) return null;
-  const scale = Math.min(1, maxWidth / videoEl.videoWidth);
-  const w = Math.round(videoEl.videoWidth * scale);
-  const h = Math.round(videoEl.videoHeight * scale);
-  attendanceCanvas.width = w;
-  attendanceCanvas.height = h;
+  attendanceCanvas.width = targetWidth;
+  attendanceCanvas.height = targetHeight;
   const ctx = attendanceCanvas.getContext("2d");
-  ctx.drawImage(videoEl, 0, 0, w, h);
+  ctx.drawImage(videoEl, 0, 0, targetWidth, targetHeight);
   return attendanceCanvas.toDataURL("image/jpeg", quality);
 }
 

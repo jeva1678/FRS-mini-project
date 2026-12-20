@@ -577,11 +577,16 @@ def get_system_stats() -> dict[str, Any]:
             """
         ).fetchone()
 
+    try:
+        db_display = DB_PATH.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        db_display = DB_PATH.as_posix()
+
     return {
         "teachers_count": teacher_count,
         "students_count": student_count,
         "today_attendance_count": today_count,
         "total_attendance_records": total_records,
         "latest_model": dict(latest_model) if latest_model else None,
-        "database_path": DB_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "database_path": db_display,
     }

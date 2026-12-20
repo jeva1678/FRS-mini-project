@@ -26,7 +26,7 @@ const renderServerPill = (online) => {
     pill.className =
       "inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300";
     dot.className = "h-2 w-2 rounded-full bg-emerald-400";
-    label.textContent = "Server Online";
+    label.textContent = "System Online";
   } else {
     pill.className =
       "inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300";
@@ -71,7 +71,11 @@ const renderLibraries = (libraries = {}) => {
 async function loadSystemStatus() {
   try {
     const response = await fetch("/api/status", {
-      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
