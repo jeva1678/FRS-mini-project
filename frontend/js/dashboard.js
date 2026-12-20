@@ -847,8 +847,15 @@ async function loadStudents() {
   const attendanceTargetSelect = document.getElementById("attendance-target-student-select");
 
   try {
-    const data = await apiFetch("/api/students");
-    const students = data.students || [];
+    let data = await apiFetch("/api/students");
+    let students = data.students || [];
+    if (students.length === 0 && (loadSyncBundle()?.students?.length || 0) > 0) {
+      const synced = await syncModelToBackendIfNeeded();
+      if (synced) {
+        data = await apiFetch("/api/students");
+        students = data.students || [];
+      }
+    }
     countLabel.textContent = `${students.length} student${students.length === 1 ? "" : "s"} saved`;
 
     const optionsHtml =
@@ -861,7 +868,20 @@ async function loadStudents() {
         .join("");
 
     if (select) select.innerHTML = optionsHtml;
-    if (overrideSelect) overrideSelect.innerHTML = optionsHtml;
+    if (overrideSelect) {
+      const prevOverride = overrideSelect.value;
+      overrideSelect.innerHTML =
+        `<option value="">Select enrolled student…</option>` +
+        students
+          .map(
+            (s) =>
+              `<option value="${s.id}" data-roll="${escapeHtml(s.roll_no)}">${escapeHtml(s.roll_no)} — ${escapeHtml(s.name)} (${escapeHtml(s.section || s.department)})</option>`
+          )
+          .join("");
+      if (prevOverride && students.some((s) => String(s.id) === String(prevOverride))) {
+        overrideSelect.value = prevOverride;
+      }
+    }
     if (attendanceTargetSelect) {
       const prevTarget = attendanceTargetSelect.value;
       attendanceTargetSelect.innerHTML =
@@ -1696,6 +1716,8 @@ async function loadReviewAttendance() {
                 title="Click to mark ${nextStatus}"
                 data-toggle-record="${r.id}"
                 data-next-status="${nextStatus}"
+                data-roll-no="${escapeHtml(r.roll_no)}"
+                data-record-date="${escapeHtml(r.date)}"
                 class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${toggleBg}"
               >
                 <span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${knobPos}"></span>
@@ -1709,11 +1731,13 @@ async function loadReviewAttendance() {
       btn.addEventListener("click", async () => {
         const recordId = btn.getAttribute("data-toggle-record");
         const nextStatus = btn.getAttribute("data-next-status");
+        const rollNo = btn.getAttribute("data-roll-no") || "";
+        const recDate = btn.getAttribute("data-record-date") || "";
         btn.disabled = true;
         try {
           const res = await apiFetch(`/api/attendance/${recordId}`, {
             method: "PATCH",
-            body: JSON.stringify({ status: nextStatus }),
+            body: JSON.stringify({ status: nextStatus, roll_no: rollNo, date: recDate }),
           });
           showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
           renderReviewSummary(res.summary);
@@ -1779,7 +1803,9 @@ document.getElementById("review-clear-btn")?.addEventListener("click", () => {
 
 document.getElementById("review-override-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const studentId = document.getElementById("override-student-select").value;
+  const overrideSelectEl = document.getElementById("override-student-select");
+  const studentId = overrideSelectEl?.value || "";
+  const rollNo = overrideSelectEl?.selectedOptions?.[0]?.dataset?.roll || "";
   const targetDate = document.getElementById("override-date").value;
   const status = document.getElementById("override-status").value;
 
@@ -1793,6 +1819,7 @@ document.getElementById("review-override-form")?.addEventListener("submit", asyn
       method: "PUT",
       body: JSON.stringify({
         student_id: Number(studentId),
+        roll_no: rollNo,
         date: targetDate,
         status,
       }),
