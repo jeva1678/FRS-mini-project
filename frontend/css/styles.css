@@ -233,6 +233,8 @@ a:hover > .frs-logo-wrap {
     display: block !important;
   }
 
+  #bg-halo-canvas,
+  #bg-halo-static,
   #bg-matrix-grid,
   #bg-topo-static,
   #sidebar,

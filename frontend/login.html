@@ -23,7 +23,7 @@
   </script>
 </head>
 <body class="min-h-screen bg-[#f8fafc] text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
-  <canvas id="bg-matrix-grid" data-interactive="false"></canvas>
+  <div id="bg-halo-static"></div>
 
   <div class="relative z-10 mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-4 py-10 sm:px-6">
     <!-- Top Back Link -->
@@ -281,8 +281,8 @@
   </div>
 
   <script type="module">
-    import { initTopoBackground } from "/js/topo-3d-bg.js";
-    initTopoBackground({ interactive: false });
+    import { initHaloBackground } from "/js/halo-3d-bg.js";
+    initHaloBackground({ interactive: false });
   </script>
   <script type="module" src="/js/firebase-sync.js"></script>
   <script src="/js/login.js"></script>
