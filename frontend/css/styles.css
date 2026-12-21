@@ -1,68 +1,29 @@
-/* FRS — Deep Obsidian Constant Backdrop + Electric Spotlight Interactive UI */
+/* Custom accents complementing Tailwind CSS (CDN) */
 
 html {
   scroll-behavior: smooth;
-  background-color: #050811;
-  color: #f8fafc;
 }
 
 body {
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background-color: #050811 !important;
-  color: #f8fafc !important;
 }
 
 .font-mono-math {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* ---------------------------------------------------------------------------
-   Constant Deep Obsidian Backdrop (All Pages: /, /login, /dashboard)
-   Zero movement, zero cursor reaction on the backdrop itself.
-   --------------------------------------------------------------------------- */
-.obsidian-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-color: #050811;
-  background-image: radial-gradient(
-    ellipse 72% 52% at 50% 8%,
-    rgba(79, 70, 229, 0.20) 0%,
-    rgba(14, 165, 233, 0.08) 46%,
-    transparent 76%
-  );
-}
-
-.obsidian-backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: 44px 44px;
-  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 35%, #000 25%, transparent 90%);
-  mask-image: radial-gradient(ellipse 78% 72% at 50% 35%, #000 25%, transparent 90%);
-}
-
-/* Seamless Dark Left Sidebar */
-#sidebar {
-  background-color: #070b15 !important;
-  border-right: 1px solid rgba(148, 163, 184, 0.12) !important;
-}
-
-/* Crisp pixelated rendering for 100x100 matrices & Eigenfaces */
+/* Crisp pixelated rendering for 100x100 matrices & Eigenfaces on projectors */
 .pixelated {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
+/* Clean custom range sliders for Math Lab Transformations Playground */
 input[type="range"].math-slider {
-  accent-color: #6366f1;
+  accent-color: #4f46e5;
 }
 
+/* Custom FRS brand logo hover animation (gentle scale + indigo-cyan glow) */
 .frs-logo-wrap {
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
 }
@@ -70,27 +31,25 @@ input[type="range"].math-slider {
 .frs-logo-wrap:hover,
 a:hover > .frs-logo-wrap {
   transform: scale(1.06);
-  box-shadow: 0 0 18px rgba(99, 102, 241, 0.45), 0 0 28px rgba(56, 189, 248, 0.28);
+  box-shadow: 0 0 18px rgba(79, 70, 229, 0.42), 0 0 28px rgba(6, 182, 212, 0.28);
 }
 
 /* ---------------------------------------------------------------------------
-   Unified Dark Smoked-Glass Surfaces & Crisp Text Contrast
+   Light Academic Dashboard Surface (#dashboard-main)
    --------------------------------------------------------------------------- */
 #dashboard-main {
   position: relative;
   z-index: 10;
 }
 
-.obsidian-panel,
 #dashboard-main .bg-slate-900\/70,
 #dashboard-main .bg-slate-900\/75,
 #dashboard-main .bg-slate-900\/60,
 #dashboard-main .bg-slate-900\/90 {
-  background-color: rgba(11, 18, 33, 0.84) !important;
+  background-color: rgba(255, 255, 255, 0.90) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-color: rgba(148, 163, 184, 0.16) !important;
-  box-shadow: 0 8px 30px -12px rgba(2, 6, 23, 0.7);
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
 }
 
 #dashboard-main .bg-slate-950\/80,
@@ -98,125 +57,106 @@ a:hover > .frs-logo-wrap {
 #dashboard-main .bg-slate-950\/70,
 #dashboard-main .bg-slate-950\/60,
 #dashboard-main .bg-slate-950\/50 {
-  background-color: rgba(7, 11, 21, 0.78) !important;
+  background-color: rgba(248, 250, 252, 0.82) !important;
 }
 
-#dashboard-main input:not([type="range"]),
-#dashboard-main select,
-#dashboard-main textarea,
-.obsidian-input {
-  background-color: rgba(5, 8, 17, 0.88) !important;
-  color: #f8fafc !important;
-  border-color: rgba(148, 163, 184, 0.22) !important;
+#dashboard-main .bg-slate-950:not(.camera-stage) {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  color: #0f172a !important;
 }
 
-#dashboard-main input::placeholder,
-.obsidian-input::placeholder {
+#dashboard-main .bg-slate-900:not(.camera-icon-bg) {
+  background-color: rgba(248, 250, 252, 0.88) !important;
+}
+
+#dashboard-main .border-slate-800,
+#dashboard-main .border-slate-800\/90,
+#dashboard-main .border-slate-800\/80,
+#dashboard-main .border-slate-800\/70,
+#dashboard-main .border-slate-700,
+#dashboard-main .border-slate-700\/80 {
+  border-color: rgba(226, 232, 240, 0.8) !important;
+}
+
+#dashboard-main .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+#dashboard-main .text-white:not(.btn-primary-text) {
+  color: #0f172a !important;
+}
+
+#dashboard-main .text-slate-200 {
+  color: #1e293b !important;
+}
+
+#dashboard-main .text-slate-300 {
+  color: #334155 !important;
+}
+
+#dashboard-main .text-slate-400 {
   color: #64748b !important;
 }
 
-/* ---------------------------------------------------------------------------
-   Electric Spotlight & 1px Glowing Border (.ui-interactive)
-   --------------------------------------------------------------------------- */
-.ui-interactive {
-  position: relative;
-  isolation: isolate;
-  transition: transform 0.4s ease-out, border-color 0.25s ease;
-  will-change: transform;
+#dashboard-main .text-slate-500 {
+  color: #64748b !important;
 }
 
-.ui-interactive::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 1;
-  opacity: 0;
-  transition: opacity 0.28s ease;
-  background: radial-gradient(
-    360px circle at var(--mx, -999px) var(--my, -999px),
-    rgba(99, 102, 241, 0.14),
-    transparent 70%
-  );
+#dashboard-main .text-indigo-300 {
+  color: #4f46e5 !important;
 }
 
-.ui-interactive::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 2;
-  opacity: 0;
-  transition: opacity 0.28s ease;
-  background: radial-gradient(
-    260px circle at var(--mx, -999px) var(--my, -999px),
-    #6366f1,
-    #38bdf8 42%,
-    transparent 74%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+#dashboard-main .text-sky-300,
+#dashboard-main .text-sky-400 {
+  color: #0284c7 !important;
 }
 
-.ui-interactive.is-spotlight-active::before,
-.ui-interactive.is-spotlight-active::after,
-.ui-interactive.is-touch-active::before,
-.ui-interactive.is-touch-active::after {
-  opacity: 1;
+#dashboard-main .text-emerald-300,
+#dashboard-main .text-emerald-400 {
+  color: #059669 !important;
 }
 
-/* Primary Button Specular Sweep + Tactile Lift/Press */
-.ui-btn-sweep {
-  position: relative;
-  overflow: hidden;
-  transition: transform 180ms ease, box-shadow 200ms ease, filter 180ms ease;
+#dashboard-main .text-emerald-200,
+#dashboard-main .text-emerald-200\/70 {
+  color: #065f46 !important;
 }
 
-.ui-btn-sweep::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 200ms ease;
-  background: radial-gradient(
-    130px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.28),
-    transparent 70%
-  );
+#dashboard-main .text-rose-300,
+#dashboard-main .text-rose-400 {
+  color: #e11d48 !important;
 }
 
-.ui-btn-sweep:hover:not(:disabled) {
-  transform: translateY(-1px);
+#dashboard-main .text-rose-200\/80,
+#dashboard-main .text-rose-200\/70 {
+  color: #9f1239 !important;
 }
 
-.ui-btn-sweep:hover:not(:disabled)::before {
-  opacity: 1;
+#dashboard-main .text-amber-300 {
+  color: #b45309 !important;
 }
 
-.ui-btn-sweep:active:not(:disabled) {
-  transform: scale(0.98);
+#dashboard-main .text-amber-200\/70 {
+  color: #92400e !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-interactive {
-    transform: none !important;
-    transition: border-color 0.2s ease !important;
-  }
-  .ui-btn-sweep,
-  .ui-btn-sweep:hover,
-  .ui-btn-sweep:active {
-    transform: none !important;
-  }
+#dashboard-main .bg-rose-950\/25 {
+  background-color: #fff1f2 !important;
+}
+
+#dashboard-main .bg-slate-800 {
+  background-color: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+#dashboard-main input,
+#dashboard-main select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+#dashboard-main input::placeholder {
+  color: #94a3b8 !important;
 }
 
 /* Subtle custom scrollbar for the Dashboard sidebar */
@@ -243,7 +183,7 @@ a:hover > .frs-logo-wrap {
 }
 
 /* ---------------------------------------------------------------------------
-   Print / Save as PDF — Clean White A4 Attendance Report
+   Print / Save as PDF — A4 Attendance Report
    --------------------------------------------------------------------------- */
 @media print {
   @page {
@@ -266,7 +206,7 @@ a:hover > .frs-logo-wrap {
     display: block !important;
   }
 
-  .obsidian-backdrop,
+  #bg-circles,
   #sidebar,
   #sidebar-backdrop,
   header,
