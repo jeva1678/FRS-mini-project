@@ -1822,13 +1822,13 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
     const threshNum = Number(face.threshold ?? 0);
     const distStr = Number.isFinite(distNum) ? distNum.toFixed(2) : "—";
     const threshStr = Number.isFinite(threshNum) ? threshNum.toFixed(2) : "—";
-    const cmpOp = distNum <= threshNum ? "<" : ">";
+    const cmpOp = distNum > threshNum ? ">" : "<";
 
-    let stroke = "#f43f5e"; // Unknown (rose)
+    let stroke = "#f43f5e"; // Unknown (red/rose)
     let pillBg = "rgba(244, 63, 94, 0.92)";
     let pillText = "#fff1f2";
     let line1 = "Unknown Face";
-    let line2 = `Unknown · d = ${distStr} > ${threshStr}`;
+    let line2 = `d = ${distStr} ${cmpOp} ${threshStr}`;
 
     if (face.target_mismatch) {
       stroke = "#f59e0b"; // Amber (Wrong student for Single Student verification)
@@ -1837,12 +1837,18 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
       line1 = `Mismatch: ${face.name} (${face.roll_no})`;
       line2 = `d = ${distStr} · Expected ${face.expected_roll_no}`;
     } else if (face.matched) {
-      if (face.marked_now || face.already_marked) {
-        stroke = "#34d399"; // Emerald (Marked / Present)
+      if (face.marked_now) {
+        stroke = "#34d399"; // Green (Newly Marked Present)
         pillBg = "rgba(16, 185, 129, 0.92)";
         pillText = "#022c22";
         line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
-        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · ${face.marked_now ? "Marked Present" : "Already Present"}`;
+        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · Marked Present`;
+      } else if (face.already_marked) {
+        stroke = "#14b8a6"; // Teal/Green (Already Marked Today)
+        pillBg = "rgba(20, 184, 166, 0.92)";
+        pillText = "#042f2e";
+        line1 = `${face.name} (${face.roll_no}) · Attendance Already Marked`;
+        line2 = `d = ${distStr} ${cmpOp} ${threshStr}`;
       } else {
         stroke = "#38bdf8"; // Sky (Matched, awaiting liveness)
         pillBg = "rgba(56, 189, 248, 0.92)";

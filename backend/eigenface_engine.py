@@ -801,10 +801,15 @@ class EigenfaceEngine:
         best_label, d1 = student_scores[0]
         d2 = student_scores[1][1] if len(student_scores) >= 2 else None
 
-        confidence = max(0.0, min(99.9, 100.0 * math.exp(-d1 / (threshold * 1.15))))
+        confidence = round(
+            max(0.0, min(99.9, 100.0 * math.exp(-0.5 * ((d1 / threshold) ** 2))))
+            if threshold > 0
+            else 0.0,
+            1,
+        )
         separation_ratio = (d1 / d2) if (d2 is not None and d2 > 1e-8) else 0.0
-        margin_ok = (d2 is None) or (separation_ratio <= 0.88)
-        matched = bool(d1 < threshold and confidence >= 65.0 and margin_ok)
+        margin_ok = (d2 is None) or (separation_ratio <= 0.94)
+        matched = bool(d1 < threshold and margin_ok)
 
         return {
             "model_trained": True,
@@ -827,7 +832,7 @@ class EigenfaceEngine:
                     "runner_up_distance": round(d2, 2) if d2 is not None else None,
                     "separation_ratio": round(separation_ratio, 3) if d2 is not None else None,
                     "threshold": round(threshold, 2),
-                    "confidence": round(confidence, 1),
+                    "confidence": confidence,
                     "eyes_detected": 2,
                 }
             ],
