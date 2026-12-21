@@ -206,9 +206,9 @@ class EigenfaceEngine:
             raise ValueError("Could not decode image bytes with Pillow.") from exc
 
     def _normalize_pil_to_vector(self, gray_img):
-        """Crop inner face (~82% W x 80% H), resize to 100x100, mild contrast norm, and standardize."""
+        """Crop inner face, apply DoG lighting filter, zero-mean/unit-var norm, and elliptical mask."""
         import numpy as np
-        from PIL import Image, ImageOps
+        from PIL import Image, ImageFilter
 
         w, h = gray_img.size
         if w >= 30 and h >= 30:
@@ -220,22 +220,40 @@ class EigenfaceEngine:
                 gray_img = gray_img.crop((left, top, right, bottom))
 
         resized = gray_img.resize(self.image_size, Image.Resampling.LANCZOS)
-        equalized = ImageOps.equalize(resized)
 
-        # Mild local contrast normalization: blend 60% equalized + 40% original resized
-        mat_raw = np.asarray(resized, dtype=np.float64)
-        mat_eq = np.asarray(equalized, dtype=np.float64)
-        mat = 0.60 * mat_eq + 0.40 * mat_raw
+        # Difference-of-Gaussians (DoG) illumination-invariant filter
+        blur_sharp = resized.filter(ImageFilter.GaussianBlur(radius=1.0))
+        blur_broad = resized.filter(ImageFilter.GaussianBlur(radius=5.0))
+        dog = np.asarray(blur_sharp, dtype=np.float64) - np.asarray(blur_broad, dtype=np.float64)
 
-        mean_val = float(mat.mean())
-        std_val = float(mat.std())
+        mean_val = float(dog.mean())
+        std_val = float(dog.std())
         if std_val > 1e-6:
-            z_mat = (mat - mean_val) / std_val
+            z_mat = (dog - mean_val) / std_val
         else:
-            z_mat = mat - mean_val
+            z_mat = dog - mean_val
 
-        # Map standardized face (mean=0, std=1) into [0, 255] with fixed contrast (mean=128, std=48)
-        normalized_f64 = np.clip(z_mat * 48.0 + 128.0, 0.0, 255.0)
+        # Smooth elliptical inner-face mask (zeros out wall corners, hair edges, ears, shirt)
+        rows, cols = z_mat.shape
+        yy, xx = np.ogrid[:rows, :cols]
+        cx = (cols - 1) * 0.5
+        cy = (rows - 1) * 0.475
+        rx = cols * 0.36
+        ry = rows * 0.43
+        ell_r = np.sqrt(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2)
+        mask = np.where(
+            ell_r <= 0.78,
+            1.0,
+            np.where(
+                ell_r < 1.0,
+                0.5 * (1.0 + np.cos(math.pi * (ell_r - 0.78) / 0.22)),
+                0.0,
+            ),
+        )
+        z_masked = z_mat * mask
+
+        # Map standardized masked face into [0, 255] with neutral 128 outside ellipse
+        normalized_f64 = np.clip(z_masked * 48.0 + 128.0, 0.0, 255.0)
         normalized_u8 = normalized_f64.astype(np.uint8)
         vector = normalized_f64.reshape(-1)
         return normalized_u8, normalized_f64, vector
@@ -287,12 +305,13 @@ class EigenfaceEngine:
 
         for idx, data_url in enumerate(sample_data_urls, start=1):
             gray_img = self._decode_grayscale(decode_data_url(data_url))
-            normalized_u8, normalized_f64, vector = self._normalize_pil_to_vector(gray_img)
+            _, _, vector = self._normalize_pil_to_vector(gray_img)
             saved_count += 1
             out_path = student_dir / f"sample_{saved_count:02d}.png"
             from PIL import Image
 
-            Image.fromarray(normalized_u8, mode="L").save(out_path, format="PNG")
+            resized_raw = gray_img.resize(self.image_size, Image.Resampling.LANCZOS)
+            resized_raw.save(out_path, format="PNG")
             vectors.append(vector)
 
         if saved_count == 0:
@@ -357,7 +376,7 @@ class EigenfaceEngine:
         min_inter = float(min(inter_dists))
         midpoint = (p95_intra + min_inter * 0.72) * 0.58
         candidate = max(p95_intra * 1.45, midpoint)
-        return float(np.clip(candidate, 3200.0, 6200.0))
+        return float(np.clip(candidate, 2400.0, 5800.0))
 
     def retrain_from_dataset(self) -> dict[str, Any]:
         """Compute Eigenfaces explicitly via Covariance Matrix, Eigenvalues & Eigenvectors."""
@@ -388,12 +407,10 @@ class EigenfaceEngine:
                             try:
                                 with Image.open(img_path) as im:
                                     gray = im.convert("L")
-                                    if gray.size != self.image_size:
-                                        gray = gray.resize(self.image_size, Image.Resampling.LANCZOS)
-                                    mat = np.asarray(gray, dtype=np.float64)
+                                    _, _, vec = self._normalize_pil_to_vector(gray)
                             except Exception:
                                 continue
-                            vectors.append(mat.reshape(-1))
+                            vectors.append(vec)
                             labels.append(roll_label)
                             student_labels.add(roll_label)
 
@@ -822,9 +839,12 @@ class EigenfaceEngine:
             centroid = np.mean(class_projs, axis=0)
             d_centroid = float(np.linalg.norm(centroid - projection))
             sample_dists = np.sort(np.linalg.norm(class_projs - projection, axis=1))
-            top_k = min(3, len(sample_dists))
-            top3_mean = float(np.mean(sample_dists[:top_k]))
-            combined_dist = 0.55 * d_centroid + 0.45 * top3_mean
+            if len(sample_dists) >= 3:
+                # Trimmed top-3 mean: drop single closest sample to stop single-sample hijacking
+                top3_trimmed = float(np.mean(sample_dists[1:3]))
+            else:
+                top3_trimmed = float(np.mean(sample_dists[: min(3, len(sample_dists))]))
+            combined_dist = 0.65 * d_centroid + 0.35 * top3_trimmed
             student_scores.append((lbl, combined_dist))
 
             cent_norm = float(np.linalg.norm(centroid))
@@ -834,6 +854,7 @@ class EigenfaceEngine:
 
         student_scores.sort(key=lambda item: item[1])
         best_label, d1 = student_scores[0]
+        runner_up = student_scores[1][0] if len(student_scores) >= 2 else None
         d2 = student_scores[1][1] if len(student_scores) >= 2 else None
 
         cosine_scores.sort(key=lambda item: item[1], reverse=True)
@@ -841,14 +862,16 @@ class EigenfaceEngine:
         best_label_cos_sim = next((sim for lbl, sim in cosine_scores if lbl == best_label), best_cos_sim)
         cosine_agrees = (cos_best_label == best_label) and (best_label_cos_sim > 0.25)
 
-        confidence = round(
-            max(0.0, min(99.9, 100.0 * math.exp(-0.5 * ((d1 / threshold) ** 2))))
-            if threshold > 0
-            else 0.0,
-            1,
-        )
-        separation_ratio = (d1 / d2) if (d2 is not None and d2 > 1e-8) else 0.0
-        margin_ok = (d2 is None) or (separation_ratio <= 0.94)
+        margin_ratio = (d1 / d2) if (d2 is not None and d2 > 1e-8) else 0.0
+        margin_ok = (d2 is None) or (margin_ratio <= 0.86)
+
+        dist_score = math.exp(-0.5 * ((d1 / threshold) ** 2)) if threshold > 0 else 0.0
+        if d2 is not None and d2 > 1e-8:
+            margin_factor = max(0.0, min(1.0, (1.0 - margin_ratio) / 0.25))
+            raw_conf = 100.0 * dist_score * (0.35 + 0.65 * margin_factor)
+        else:
+            raw_conf = 100.0 * dist_score
+        confidence = round(max(0.0, min(99.9, raw_conf)), 1)
 
         lda_model = model.get("lda")
         lda_agrees = True
@@ -862,7 +885,7 @@ class EigenfaceEngine:
                 top2_prob = float(ranked[1][1]) if len(ranked) >= 2 else 0.0
                 lda_agrees = (
                     lda_best_label == best_label
-                    and (top1_prob >= 0.55 or (top1_prob - top2_prob) >= 0.12)
+                    and (top1_prob - top2_prob) >= 0.22
                 )
                 matched_by = "PCA+LDA"
             except Exception:
@@ -870,16 +893,18 @@ class EigenfaceEngine:
                 matched_by = "PCA"
 
         matched = bool(d1 < threshold and margin_ok and cosine_agrees and lda_agrees)
-        if not matched:
+        if matched:
+            reason = "matched"
+        elif not margin_ok or not lda_agrees:
+            reason = "ambiguous"
+            matched_by = f"Rejected({ 'margin' if not margin_ok else 'lda_ambiguous' })"
+        else:
+            reason = "unknown"
             reasons = []
             if d1 >= threshold:
                 reasons.append("distance")
-            if not margin_ok:
-                reasons.append("margin")
             if not cosine_agrees:
                 reasons.append("cosine")
-            if not lda_agrees:
-                reasons.append("lda_disagree")
             matched_by = f"Rejected({','.join(reasons)})" if reasons else "Rejected"
 
         return {
@@ -900,10 +925,15 @@ class EigenfaceEngine:
                     "roll_no": best_label if matched else None,
                     "roll_number": best_label if matched else None,
                     "distance": round(d1, 2),
+                    "d1": round(d1, 2),
+                    "d2": round(d2, 2) if d2 is not None else None,
+                    "runner_up": runner_up,
+                    "margin_ratio": round(margin_ratio, 3) if d2 is not None else None,
                     "runner_up_distance": round(d2, 2) if d2 is not None else None,
-                    "separation_ratio": round(separation_ratio, 3) if d2 is not None else None,
+                    "separation_ratio": round(margin_ratio, 3) if d2 is not None else None,
                     "cosine_sim": round(best_label_cos_sim, 3),
                     "matched_by": matched_by,
+                    "reason": reason,
                     "threshold": round(threshold, 2),
                     "confidence": confidence,
                     "eyes_detected": 2,
