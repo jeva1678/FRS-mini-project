@@ -36,7 +36,9 @@ let lastReviewRecords = [];
 let attendanceCameraStream = null;
 let attendanceSessionToken = null;
 let attendanceLoopTimer = null;
-let attendanceBusy = false;
+let isRecognizing = false;
+let recognitionSeq = 0;
+let currentMatchedStudent = null;
 let sessionEventCount = 0;
 const seenAlreadyMarked = new Set();
 
@@ -472,55 +474,120 @@ async function loadAccessRequestsModal() {
   try {
     const frsAuth = await whenFrsAuthReady();
     const requests = await frsAuth.getAllAccessRequests();
-    const order = { pending: 0, approved: 1, rejected: 2 };
-    requests.sort((a, b) => {
-      const rankDiff = (order[a.status] ?? 3) - (order[b.status] ?? 3);
-      return rankDiff !== 0 ? rankDiff : a.email.localeCompare(b.email);
-    });
+    requests.sort((a, b) => a.email.localeCompare(b.email));
 
     if (requests.length === 0) {
       listEl.innerHTML = `<p class="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-400">No teacher access requests yet. Use Pre-Approve Email above to add a teacher.</p>`;
       return;
     }
 
-    listEl.innerHTML = requests
-      .map((req) => {
-        const status = req.status || "pending";
-        const badge =
-          status === "approved"
-            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/30">Approved</span>`
-            : status === "rejected"
-              ? `<span class="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-rose-300 ring-1 ring-rose-500/30">Rejected</span>`
-              : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+    const pendingList = requests.filter((r) => r.status === "pending");
+    const approvedList = requests.filter((r) => r.status === "approved");
+    const rejectedList = requests.filter((r) => r.status === "rejected");
 
-        return `
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-3">
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="truncate font-mono-math text-xs font-semibold text-white">${escapeHtml(req.email)}</p>
-                ${badge}
-              </div>
-              ${req.name ? `<p class="mt-0.5 truncate text-[11px] text-slate-400">${escapeHtml(req.name)}</p>` : ""}
+    const renderRow = (req) => {
+      const status = req.status || "pending";
+      const badge =
+        status === "approved"
+          ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/30">Approved</span>`
+          : status === "rejected"
+            ? `<span class="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-rose-300 ring-1 ring-rose-500/30">Rejected</span>`
+            : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+
+      let actionsHtml = "";
+      if (status === "pending") {
+        actionsHtml = `
+          <button
+            type="button"
+            data-access-approve="${escapeHtml(req.email)}"
+            class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            data-access-reject="${escapeHtml(req.email)}"
+            class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+          >
+            Reject
+          </button>`;
+      } else if (status === "approved") {
+        actionsHtml = `
+          <button
+            type="button"
+            data-access-revoke="${escapeHtml(req.email)}"
+            class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+          >
+            Revoke
+          </button>`;
+      } else {
+        actionsHtml = `
+          <button
+            type="button"
+            data-access-approve="${escapeHtml(req.email)}"
+            class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+          >
+            Approve
+          </button>`;
+      }
+
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="truncate font-mono-math text-xs font-semibold text-white">${escapeHtml(req.email)}</p>
+              ${badge}
             </div>
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                data-access-approve="${escapeHtml(req.email)}"
-                class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                data-access-revoke="${escapeHtml(req.email)}"
-                class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
-              >
-                Revoke
-              </button>
-            </div>
-          </div>`;
-      })
-      .join("");
+            ${req.name ? `<p class="mt-0.5 truncate text-[11px] text-slate-400">${escapeHtml(req.name)}</p>` : ""}
+          </div>
+          <div class="flex items-center gap-2">${actionsHtml}</div>
+        </div>`;
+    };
+
+    const sectionsHtml = [
+      `<div>
+        <div class="mb-2 flex items-center justify-between">
+          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            Pending Requests (${pendingList.length})
+          </h3>
+        </div>
+        <div class="space-y-2">
+          ${
+            pendingList.length > 0
+              ? pendingList.map(renderRow).join("")
+              : `<p class="rounded-xl border border-dashed border-slate-800 px-4 py-3 text-center text-xs text-slate-500">No pending requests.</p>`
+          }
+        </div>
+      </div>`,
+      `<div>
+        <div class="mb-2 flex items-center justify-between">
+          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+            Approved Teachers (${approvedList.length})
+          </h3>
+        </div>
+        <div class="space-y-2">
+          ${
+            approvedList.length > 0
+              ? approvedList.map(renderRow).join("")
+              : `<p class="rounded-xl border border-dashed border-slate-800 px-4 py-3 text-center text-xs text-slate-500">No approved teachers yet.</p>`
+          }
+        </div>
+      </div>`,
+    ];
+
+    if (rejectedList.length > 0) {
+      sectionsHtml.push(`
+        <div>
+          <div class="mb-2 flex items-center justify-between">
+            <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+              Rejected (${rejectedList.length})
+            </h3>
+          </div>
+          <div class="space-y-2">${rejectedList.map(renderRow).join("")}</div>
+        </div>`);
+    }
+
+    listEl.innerHTML = `<div class="space-y-4">${sectionsHtml.join("")}</div>`;
 
     listEl.querySelectorAll("[data-access-approve]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -537,16 +604,18 @@ async function loadAccessRequestsModal() {
       });
     });
 
-    listEl.querySelectorAll("[data-access-revoke]").forEach((btn) => {
+    listEl.querySelectorAll("[data-access-reject], [data-access-revoke]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const targetEmail = btn.getAttribute("data-access-revoke");
+        const targetEmail =
+          btn.getAttribute("data-access-reject") || btn.getAttribute("data-access-revoke");
+        const isReject = btn.hasAttribute("data-access-reject");
         btn.disabled = true;
         try {
           await frsAuth.setTeacherAccessStatus(targetEmail, "rejected");
-          showToast(`Revoked access for ${targetEmail}.`);
+          showToast(`${isReject ? "Rejected" : "Revoked"} access for ${targetEmail}.`);
           await loadAccessRequestsModal();
         } catch (err) {
-          showToast(err.message || "Could not revoke teacher.", "error");
+          showToast(err.message || "Could not update teacher access.", "error");
           btn.disabled = false;
         }
       });
@@ -773,10 +842,11 @@ function getCenteredGuideBox(vw, vh) {
   };
 }
 
-async function detectFaceInBrowser(video) {
-  if (!video || !video.videoWidth || !video.videoHeight) return null;
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
+async function detectFaceInBrowser(source) {
+  if (!source) return null;
+  const vw = source.videoWidth || source.width;
+  const vh = source.videoHeight || source.height;
+  if (!vw || !vh) return null;
 
   const detector = await getBrowserFaceDetector();
   if (!detector) {
@@ -787,13 +857,13 @@ async function detectFaceInBrowser(video) {
     const results = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         mpPendingResolve = null;
-        resolve(mpLastResult || { detections: [] });
+        resolve({ detections: [] });
       }, 350);
       mpPendingResolve = (res) => {
         clearTimeout(timer);
         resolve(res);
       };
-      detector.send({ image: video }).catch((err) => {
+      detector.send({ image: source }).catch((err) => {
         clearTimeout(timer);
         mpPendingResolve = null;
         reject(err);
@@ -829,13 +899,26 @@ async function detectFaceInBrowser(video) {
   }
 }
 
-function cropFace100x100(video, box, quality = 0.8) {
-  if (!video || !video.videoWidth || !video.videoHeight || !box) return null;
+function captureFreshVideoCanvas(video) {
+  if (!video || !video.videoWidth || !video.videoHeight) return null;
+  const frameCanvas = document.createElement("canvas");
+  frameCanvas.width = video.videoWidth;
+  frameCanvas.height = video.videoHeight;
+  const ctx = frameCanvas.getContext("2d");
+  ctx.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+  return frameCanvas;
+}
+
+function cropFace100x100(source, box, quality = 0.8) {
+  if (!source || !box) return null;
+  const sw = source.videoWidth || source.width;
+  const sh = source.videoHeight || source.height;
+  if (!sw || !sh) return null;
   const offscreen = document.createElement("canvas");
   offscreen.width = 100;
   offscreen.height = 100;
   const ctx = offscreen.getContext("2d");
-  ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, 100, 100);
+  ctx.drawImage(source, box.x, box.y, box.w, box.h, 0, 0, 100, 100);
   return offscreen.toDataURL("image/jpeg", quality);
 }
 
@@ -1793,98 +1876,138 @@ function setAttendanceScanMode(mode) {
 modeAutoBtn?.addEventListener("click", () => setAttendanceScanMode("auto"));
 modeSingleBtn?.addEventListener("click", () => setAttendanceScanMode("single"));
 
+function resetAttendanceRecognitionState(message = "Face Space: awaiting face") {
+  currentMatchedStudent = null;
+  clearAttendanceOverlay();
+  if (pcaTelemetryEl && message) {
+    pcaTelemetryEl.textContent = message;
+  }
+}
+
 async function runAttendanceTick() {
-  if (!attendanceCameraStream || !attendanceSessionToken || attendanceBusy) return;
+  if (!attendanceCameraStream || !attendanceSessionToken || isRecognizing) return;
   const targetRoll =
     attendanceScanMode === "single" ? (attendanceTargetSelectEl?.value || "").trim().toUpperCase() : "";
   if (attendanceScanMode === "single" && !targetRoll) {
-    clearAttendanceOverlay();
+    resetAttendanceRecognitionState("Select a student to start Single-Student verification.");
     return;
   }
 
-  const det = await detectFaceInBrowser(videoEl);
-  if (!det || !det.detected || !det.box) {
-    clearAttendanceOverlay();
-    return;
-  }
+  isRecognizing = true;
+  const seq = ++recognitionSeq;
 
-  const livenessState = advanceBrowserLiveness(det, videoEl);
-  const frameUrl = cropFace100x100(videoEl, det.box, 0.8);
-  if (!frameUrl) return;
-
-  const instantMark = Boolean(livenessState.verified);
-  const payload = {
-    image: frameUrl,
-    box: det.box,
-    frame_width: det.frame_width,
-    frame_height: det.frame_height,
-    session_token: attendanceSessionToken,
-    instant_mark: instantMark,
-    ...(targetRoll ? { target_roll_no: targetRoll } : {}),
-  };
-
-  attendanceBusy = true;
   try {
-    let res = await apiFetch("/api/attendance/recognize", {
+    // 1. Capture a brand-new frame from live <video> onto an offscreen canvas every tick
+    const freshFrameCanvas = captureFreshVideoCanvas(videoEl);
+    if (!freshFrameCanvas) {
+      resetAttendanceRecognitionState();
+      return;
+    }
+
+    // 2. Run MediaPipe face detection on that fresh frame canvas
+    const det = await detectFaceInBrowser(freshFrameCanvas);
+    if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
+
+    if (!det || !det.detected || !det.box) {
+      resetAttendanceRecognitionState("Face Space: awaiting face · No face detected");
+      return;
+    }
+
+    // 3. Crop the current face bounding box from the exact fresh frame
+    const livenessState = advanceBrowserLiveness(det, videoEl);
+    const frameUrl = cropFace100x100(freshFrameCanvas, det.box, 0.8);
+    if (!frameUrl) {
+      resetAttendanceRecognitionState();
+      return;
+    }
+
+    const instantMark = Boolean(livenessState.verified);
+    const payload = {
+      image: frameUrl,
+      box: det.box,
+      frame_width: det.frame_width,
+      frame_height: det.frame_height,
+      session_token: attendanceSessionToken,
+      instant_mark: instantMark,
+      ...(targetRoll ? { target_roll_no: targetRoll } : {}),
+    };
+
+    let res = await apiFetch("/api/recognize", {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    if (!attendanceCameraStream || !attendanceSessionToken) return;
+    if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
 
     if (!res.model_trained) {
-      const synced = await syncModelToBackendIfNeeded();
-      if (synced && attendanceCameraStream && attendanceSessionToken) {
-        res = await apiFetch("/api/attendance/recognize", {
+      const bundle = loadSyncBundle();
+      if (!bundle?.dataset || Object.keys(bundle.dataset).length === 0) {
+        await window.frsCloud?.loadAllFromCloud?.();
+      }
+      const synced = await window.syncModelToBackendIfNeeded?.();
+      if (synced && attendanceCameraStream && attendanceSessionToken && seq === recognitionSeq) {
+        res = await apiFetch("/api/recognize", {
           method: "POST",
           body: JSON.stringify(payload),
         });
       }
     }
 
+    if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
+
     if (!res.model_trained) {
-      clearAttendanceOverlay();
-      pcaTelemetryEl.textContent = "Eigenfaces model not trained yet — enroll a student first.";
+      resetAttendanceRecognitionState("Eigenfaces model not trained yet — enroll a student first.");
       return;
     }
 
     const faces = res.faces || [];
+    if (faces.length === 0) {
+      resetAttendanceRecognitionState(
+        `Face Space: awaiting face · Threshold: ${res.threshold} · Eigenfaces: ${res.n_components}`
+      );
+      return;
+    }
+
+    const f = faces[0];
+    currentMatchedStudent = f.matched
+      ? {
+          roll_no: f.roll_no || f.roll_number || "",
+          name: f.name || "",
+          confidence: f.confidence,
+          distance: f.distance,
+        }
+      : null;
+
     drawAttendanceOverlays(faces, res.frame_width, res.frame_height);
 
-    if (faces.length > 0) {
-      const f = faces[0];
-      const coords = (f.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
-      pcaTelemetryEl.textContent =
-        `w=[${coords}, …] · d=${f.distance} / ${f.threshold} · Conf: ${f.confidence}% · Eyes: ${f.eyes_detected}`;
-    } else {
-      pcaTelemetryEl.textContent =
-        `Face Space: awaiting face · Threshold: ${res.threshold} · Eigenfaces: ${res.n_components}`;
-    }
+    const coords = (f.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
+    pcaTelemetryEl.textContent = f.matched
+      ? `${f.name} (${f.roll_no}) · d=${f.distance} / ${f.threshold} · Conf: ${f.confidence}%`
+      : `Unknown · w=[${coords}, …] · d=${f.distance} > ${f.threshold}`;
 
     // Handle newly marked attendance records (with fallback /api/attendance/mark if verified & matched)
     let newlyMarked = Array.isArray(res.newly_marked) ? res.newly_marked : [];
     if (
       newlyMarked.length === 0 &&
       window.livenessVerified &&
-      faces.length > 0 &&
-      faces[0].matched &&
-      faces[0].student_id &&
-      !faces[0].already_marked &&
-      !faces[0].target_mismatch
+      f.matched &&
+      f.student_id &&
+      !f.already_marked &&
+      !f.target_mismatch
     ) {
       try {
         const markRes = await apiFetch("/api/attendance/mark", {
           method: "POST",
           body: JSON.stringify({
-            student_id: faces[0].student_id,
-            roll_no: faces[0].roll_no || faces[0].roll_number || "",
-            confidence: faces[0].confidence,
+            student_id: f.student_id,
+            roll_no: f.roll_no || f.roll_number || "",
+            confidence: f.confidence,
             status: "Present",
           }),
         });
         if (markRes?.record) {
           newlyMarked = [markRes.record];
-          faces[0].marked_now = true;
-          faces[0].already_marked = true;
+          f.marked_now = true;
+          f.already_marked = true;
           if (markRes.summary) res.summary = markRes.summary;
         }
       } catch (_) {}
@@ -1894,7 +2017,7 @@ async function runAttendanceTick() {
       upsertLocalAttendanceRecords(newlyMarked, true);
       newlyMarked.forEach((rec) => {
         const roll = rec.roll_no || rec.roll_number || "";
-        const distVal = rec.distance ?? faces[0]?.distance ?? res.distance;
+        const distVal = rec.distance ?? f.distance ?? res.distance;
         const distSuffix =
           distVal !== undefined && distVal !== null ? ` · d = ${Number(distVal).toFixed(2)}` : "";
         showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`);
@@ -1908,22 +2031,24 @@ async function runAttendanceTick() {
       if (res.summary) renderReviewSummary(res.summary);
       renderTodayAttendanceList(getTodayLocalAttendance());
     } else {
-      faces.forEach((f) => {
-        if (f.matched && f.already_marked && !f.marked_now && !seenAlreadyMarked.has(f.roll_no)) {
-          seenAlreadyMarked.add(f.roll_no);
+      faces.forEach((face) => {
+        if (face.matched && face.already_marked && !face.marked_now && !seenAlreadyMarked.has(face.roll_no)) {
+          seenAlreadyMarked.add(face.roll_no);
           const distSuffix =
-            f.distance !== undefined && f.distance !== null ? ` · d = ${Number(f.distance).toFixed(2)}` : "";
+            face.distance !== undefined && face.distance !== null ? ` · d = ${Number(face.distance).toFixed(2)}` : "";
           appendSessionLog(
-            `${f.name} (${f.roll_no}) already marked today · ${Number(f.confidence || 0).toFixed(1)}%${distSuffix}`,
+            `${face.name} (${face.roll_no}) already marked today · ${Number(face.confidence || 0).toFixed(1)}%${distSuffix}`,
             "dup"
           );
         }
       });
     }
   } catch (err) {
-    pcaTelemetryEl.textContent = err.message;
+    if (seq === recognitionSeq) {
+      pcaTelemetryEl.textContent = err.message;
+    }
   } finally {
-    attendanceBusy = false;
+    isRecognizing = false;
   }
 }
 
@@ -1946,13 +2071,21 @@ async function startAttendanceSession() {
   if (sessionLabel) sessionLabel.textContent = "Starting…";
 
   try {
+    // Guarantee Firestore dataset is pulled and /tmp PCA model is trained before starting camera
+    const existingBundle = loadSyncBundle();
+    if (!existingBundle?.dataset || Object.keys(existingBundle.dataset).length === 0) {
+      await window.frsCloud?.loadAllFromCloud?.();
+    }
+    await window.syncModelToBackendIfNeeded?.();
+
     const mode = livenessModeSelect?.value || "instant";
     const session = await apiFetch("/api/attendance/session/start", {
       method: "POST",
       body: JSON.stringify({ liveness_mode: mode }),
     });
     if (!session.model_trained) {
-      const synced = await syncModelToBackendIfNeeded();
+      await window.frsCloud?.loadAllFromCloud?.();
+      const synced = await window.syncModelToBackendIfNeeded?.();
       if (!synced) {
         showToast("No trained Eigenfaces model yet. Enroll at least one student first.", "error");
       }
@@ -2003,6 +2136,9 @@ function stopAttendanceCamera() {
     clearInterval(attendanceLoopTimer);
     attendanceLoopTimer = null;
   }
+  isRecognizing = false;
+  recognitionSeq += 1;
+  currentMatchedStudent = null;
   clearAttendanceOverlay();
 
   if (attendanceSessionToken) {

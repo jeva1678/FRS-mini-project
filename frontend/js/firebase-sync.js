@@ -92,8 +92,28 @@ async function requestTeacherAccessImpl(email, name = "") {
     throw new Error("A valid email address is required to request access.");
   }
   const displayName = String(name || "").trim() || normalized.split("@")[0];
+  const docRef = doc(db, "teacher_access", normalized);
+  const existingSnap = await getDoc(docRef);
+  const existingStatus = existingSnap.exists()
+    ? String(existingSnap.data()?.status || "").toLowerCase()
+    : "";
+
+  if (existingStatus === "approved") {
+    await setDoc(
+      docRef,
+      {
+        email: normalized,
+        name: displayName,
+        status: "approved",
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return "approved";
+  }
+
   await setDoc(
-    doc(db, "teacher_access", normalized),
+    docRef,
     {
       email: normalized,
       name: displayName,
@@ -132,7 +152,7 @@ window.frsAuth = {
   },
   async signupWithEmail(email, password, name = "") {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await requestTeacherAccessImpl(cred.user.email || email, name);
+    const resultingStatus = await requestTeacherAccessImpl(cred.user.email || email, name);
     await signOut(auth);
     try {
       await fetch("/api/auth/logout", {
@@ -142,7 +162,7 @@ window.frsAuth = {
     } catch (_) {}
     return {
       email: cred.user.email || normalizeEmail(email),
-      status: "pending",
+      status: resultingStatus,
     };
   },
   async logout() {

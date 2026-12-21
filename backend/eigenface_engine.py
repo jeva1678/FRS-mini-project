@@ -206,21 +206,24 @@ class EigenfaceEngine:
             raise ValueError("Could not decode image bytes with Pillow.") from exc
 
     def _normalize_pil_to_vector(self, gray_img):
-        """Resize grayscale PIL image to 100x100 (LANCZOS), normalize, and flatten."""
+        """Resize to 100x100, apply histogram equalization + zero-mean/unit-variance lighting normalization."""
         import numpy as np
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         resized = gray_img.resize(self.image_size, Image.Resampling.LANCZOS)
-        mat = np.asarray(resized, dtype=np.float64)
+        equalized = ImageOps.equalize(resized)
+        mat = np.asarray(equalized, dtype=np.float64)
 
-        min_val = float(mat.min())
-        max_val = float(mat.max())
-        if max_val - min_val > 1e-6:
-            normalized_f64 = 255.0 * (mat - min_val) / (max_val - min_val)
+        mean_val = float(mat.mean())
+        std_val = float(mat.std())
+        if std_val > 1e-6:
+            z_mat = (mat - mean_val) / std_val
         else:
-            normalized_f64 = np.zeros_like(mat, dtype=np.float64)
+            z_mat = mat - mean_val
 
-        normalized_u8 = np.clip(normalized_f64, 0, 255).astype(np.uint8)
+        # Map standardized face (mean=0, std=1) into [0, 255] with fixed contrast (mean=128, std=48)
+        normalized_f64 = np.clip(z_mat * 48.0 + 128.0, 0.0, 255.0)
+        normalized_u8 = normalized_f64.astype(np.uint8)
         vector = normalized_f64.reshape(-1)
         return normalized_u8, normalized_f64, vector
 
@@ -306,11 +309,11 @@ class EigenfaceEngine:
         return False
 
     def _calibrate_threshold(self, projections, labels: list[str]) -> float:
-        """Calibrate Euclidean recognition threshold from intra-class & inter-class distances."""
+        """Calibrate Euclidean recognition threshold from normalized intra-class & inter-class distances."""
         import numpy as np
 
         unique_labels = sorted(set(labels))
-        if len(unique_labels) < 2:
+        if not unique_labels:
             return float(self.threshold)
 
         by_label: dict[str, list] = {lbl: [] for lbl in unique_labels}
@@ -325,18 +328,23 @@ class EigenfaceEngine:
             for v in vecs:
                 intra_dists.append(float(np.linalg.norm(v - c)))
 
+        p95_intra = float(np.percentile(intra_dists, 95)) if intra_dists else 2200.0
+
+        if len(unique_labels) < 2:
+            return float(np.clip(max(4200.0, p95_intra * 2.15), 4200.0, 5800.0))
+
         inter_dists: list[float] = []
         for i, l1 in enumerate(unique_labels):
             for l2 in unique_labels[i + 1 :]:
                 inter_dists.append(float(np.linalg.norm(centroids[l1] - centroids[l2])))
 
-        if not inter_dists or not intra_dists:
-            return float(self.threshold)
+        if not inter_dists:
+            return float(np.clip(max(4200.0, p95_intra * 2.15), 4200.0, 5800.0))
 
-        p95_intra = float(np.percentile(intra_dists, 95))
         min_inter = float(min(inter_dists))
-        candidate = (p95_intra + min_inter * 0.65) * 0.55
-        return float(np.clip(candidate, 2400.0, 6200.0))
+        midpoint = (p95_intra + min_inter * 0.72) * 0.58
+        candidate = max(p95_intra * 1.45, midpoint)
+        return float(np.clip(candidate, 3200.0, 6200.0))
 
     def retrain_from_dataset(self) -> dict[str, Any]:
         """Compute Eigenfaces explicitly via Covariance Matrix, Eigenvalues & Eigenvectors."""

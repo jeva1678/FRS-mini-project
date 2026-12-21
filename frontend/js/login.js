@@ -208,10 +208,12 @@ registerForm?.addEventListener("submit", async (event) => {
 
   try {
     const frsAuth = await whenFrsAuthReady();
-    await frsAuth.signupWithEmail(email, password, fullName);
+    const res = await frsAuth.signupWithEmail(email, password, fullName);
     registerForm.reset();
     showAlert(
-      "Access requested. Your email must be verified by the administrator before you can sign in.",
+      res?.status === "approved"
+        ? "Account created! Your email was pre-approved—you can now sign in."
+        : "Access requested. Your email must be verified by the administrator before you can sign in.",
       "success"
     );
   } catch (err) {
