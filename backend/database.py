@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import date, datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,24 @@ DEFAULT_ADMIN_USERNAME = "admin"
 DEFAULT_ADMIN_PASSWORD = "frs2026"
 DEFAULT_ADMIN_NAME = "Department Admin"
 DEFAULT_ADMIN_DEPARTMENT = "Mathematics"
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_now() -> datetime:
+    """Return the current datetime in IST (Asia/Kolkata, UTC+05:30)."""
+    return datetime.now(IST)
+
+
+def ist_today_str() -> str:
+    """Return today's date string (YYYY-MM-DD) in IST (Asia/Kolkata)."""
+    return ist_now().date().isoformat()
+
+
+def ist_time_str() -> str:
+    """Return the current time string (hh:mm:ss AM/PM) in IST (Asia/Kolkata)."""
+    return ist_now().strftime("%I:%M:%S %p")
 
 
 def get_connection() -> sqlite3.Connection:
@@ -289,8 +307,8 @@ def get_students_map_by_roll() -> dict[str, dict[str, Any]]:
 
 
 def is_marked_today(student_id: int) -> bool:
-    """Check whether a student already has an attendance row for today."""
-    today = date.today().isoformat()
+    """Check whether a student already has an attendance row for today (IST)."""
+    today = ist_today_str()
     with get_connection() as conn:
         row = conn.execute(
             "SELECT 1 FROM attendance WHERE student_id = ? AND date = ? LIMIT 1",
@@ -304,10 +322,9 @@ def mark_attendance(
     confidence: float | None = None,
     status: str = "Present",
 ) -> dict[str, Any]:
-    """Mark attendance for a student today. Raises ValueError on invalid/duplicate."""
-    now = datetime.now()
-    today_str = now.date().isoformat()
-    time_str = now.strftime("%H:%M:%S")
+    """Mark attendance for a student today (IST). Raises ValueError on invalid/duplicate."""
+    today_str = ist_today_str()
+    time_str = ist_time_str()
 
     with get_connection() as conn:
         student = conn.execute(
@@ -352,7 +369,7 @@ def set_attendance_status(
     if clean_status not in ("Present", "Absent"):
         raise ValueError("Status must be 'Present' or 'Absent'.")
 
-    now_time = datetime.now().strftime("%H:%M:%S")
+    now_time = ist_time_str()
     with get_connection() as conn:
         student = conn.execute(
             "SELECT id FROM students WHERE id = ?",
@@ -412,9 +429,16 @@ def update_attendance_status_by_id(record_id: int, status: str) -> dict[str, Any
     return dict(row)
 
 
+def clear_all_attendance() -> int:
+    """Delete all attendance rows from SQLite while keeping students and samples intact."""
+    with get_connection() as conn:
+        cursor = conn.execute("DELETE FROM attendance")
+        return int(cursor.rowcount or 0)
+
+
 def get_today_attendance() -> list[dict[str, Any]]:
-    """Return today's attendance entries joined with student details."""
-    return get_attendance_records(date_filter=date.today().isoformat())
+    """Return today's attendance entries joined with student details (IST)."""
+    return get_attendance_records(date_filter=ist_today_str())
 
 
 def get_attendance_records(
@@ -504,7 +528,7 @@ def restore_attendance_records(records: list[dict[str, Any]]) -> int:
 
 def get_attendance_summary() -> dict[str, Any]:
     """Compute top-level attendance KPIs including students below 75% attendance."""
-    today = date.today().isoformat()
+    today = ist_today_str()
     with get_connection() as conn:
         total_students = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
         today_present = conn.execute(
@@ -594,7 +618,7 @@ def save_model_meta(
 
 def get_system_stats() -> dict[str, Any]:
     """Return aggregate counts from SQLite for the dashboard status strip."""
-    today = date.today().isoformat()
+    today = ist_today_str()
     with get_connection() as conn:
         teacher_count = conn.execute("SELECT COUNT(*) FROM teachers").fetchone()[0]
         student_count = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]

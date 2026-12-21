@@ -28,6 +28,7 @@ from backend.auth import (  # noqa: E402
 from backend.database import (  # noqa: E402
     DB_PATH,
     add_student,
+    clear_all_attendance,
     create_teacher,
     delete_student,
     get_attendance_records,
@@ -39,6 +40,8 @@ from backend.database import (  # noqa: E402
     get_today_attendance,
     init_db,
     is_marked_today,
+    ist_now,
+    ist_today_str,
     mark_attendance,
     restore_attendance_records,
     save_model_meta,
@@ -297,7 +300,7 @@ def api_health():
         {
             "status": "ok",
             "app": APP_TITLE,
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "timestamp": ist_now().isoformat(timespec="seconds"),
         }
     )
 
@@ -314,7 +317,7 @@ def api_status():
             "authenticated": get_current_teacher() is not None,
             "database": db_stats,
             "model": model_status,
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "timestamp": ist_now().isoformat(timespec="seconds"),
         }
     )
 
@@ -720,7 +723,7 @@ def api_attendance_override():
     data = request.get_json(silent=True) or {}
     raw_id = data.get("student_id")
     roll_no = str(data.get("roll_no", "")).strip()
-    target_date = str(data.get("date", "")).strip() or datetime.now().date().isoformat()
+    target_date = str(data.get("date", "")).strip() or ist_today_str()
     status = str(data.get("status", "Present")).strip()
 
     student_id = None
@@ -750,6 +753,21 @@ def api_attendance_override():
             "record": record,
             "summary": get_attendance_summary(),
             "attendance": get_attendance_records(),
+        }
+    )
+
+
+@app.delete("/api/attendance/clear")
+@login_required_api
+def api_attendance_clear():
+    """Delete all attendance records from SQLite while keeping enrolled students untouched."""
+    deleted_count = clear_all_attendance()
+    return jsonify(
+        {
+            "ok": True,
+            "deleted_count": deleted_count,
+            "summary": get_attendance_summary(),
+            "attendance": [],
         }
     )
 
@@ -795,7 +813,7 @@ def api_attendance_export():
     elif start_date or end_date:
         suffix = f"{start_date or 'start'}_to_{end_date or 'latest'}"
     else:
-        suffix = datetime.now().date().isoformat()
+        suffix = ist_today_str()
 
     filename = f"frs-attendance-report-{suffix}.csv"
     return Response(

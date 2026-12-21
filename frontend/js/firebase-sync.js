@@ -307,6 +307,21 @@ window.frsCloud = {
     }
   },
 
+  async clearAllAttendanceFromCloud() {
+    try {
+      const snap = await getDocs(collection(db, "attendance"));
+      const deletions = [];
+      snap.forEach((docSnap) => {
+        deletions.push(deleteDoc(doc(db, "attendance", docSnap.id)));
+      });
+      await Promise.all(deletions);
+      return { ok: true, deletedCount: deletions.length };
+    } catch (err) {
+      console.warn("Firestore clearAllAttendanceFromCloud failed:", err);
+      return { ok: false, deletedCount: 0 };
+    }
+  },
+
   async loadAllFromCloud() {
     try {
       const [studentsSnap, attendanceSnap] = await Promise.all([

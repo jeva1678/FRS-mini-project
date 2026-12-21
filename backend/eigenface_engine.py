@@ -773,13 +773,38 @@ class EigenfaceEngine:
 
         _, _, vector = self._normalize_pil_to_vector(gray_img)
         projection = project_fn(vector)
-        dists = np.linalg.norm(train_projections - projection, axis=1)
-        best_idx = int(np.argmin(dists))
-        min_dist = float(dists[best_idx])
-        best_label = str(train_labels[best_idx])
 
-        confidence = max(0.0, min(99.9, 100.0 * math.exp(-min_dist / (threshold * 1.15))))
-        matched = bool(confidence >= 35.0 or min_dist <= threshold)
+        # Group training projections by student label for Centroid + top-3 k-NN matching
+        label_to_indices: dict[str, list[int]] = {}
+        for idx, lbl in enumerate(train_labels):
+            label_to_indices.setdefault(str(lbl), []).append(idx)
+
+        if not label_to_indices:
+            return {
+                "model_trained": False,
+                "faces": [],
+                "error": "Trained model has no enrolled students.",
+            }
+
+        student_scores: list[tuple[str, float]] = []
+        for lbl, idxs in label_to_indices.items():
+            class_projs = train_projections[idxs]
+            centroid = np.mean(class_projs, axis=0)
+            d_centroid = float(np.linalg.norm(centroid - projection))
+            sample_dists = np.sort(np.linalg.norm(class_projs - projection, axis=1))
+            top_k = min(3, len(sample_dists))
+            top3_mean = float(np.mean(sample_dists[:top_k]))
+            combined_dist = 0.55 * d_centroid + 0.45 * top3_mean
+            student_scores.append((lbl, combined_dist))
+
+        student_scores.sort(key=lambda item: item[1])
+        best_label, d1 = student_scores[0]
+        d2 = student_scores[1][1] if len(student_scores) >= 2 else None
+
+        confidence = max(0.0, min(99.9, 100.0 * math.exp(-d1 / (threshold * 1.15))))
+        separation_ratio = (d1 / d2) if (d2 is not None and d2 > 1e-8) else 0.0
+        margin_ok = (d2 is None) or (separation_ratio <= 0.88)
+        matched = bool(d1 < threshold and confidence >= 65.0 and margin_ok)
 
         return {
             "model_trained": True,
@@ -798,7 +823,9 @@ class EigenfaceEngine:
                     "matched": matched,
                     "roll_no": best_label if matched else None,
                     "roll_number": best_label if matched else None,
-                    "distance": round(min_dist, 2),
+                    "distance": round(d1, 2),
+                    "runner_up_distance": round(d2, 2) if d2 is not None else None,
+                    "separation_ratio": round(separation_ratio, 3) if d2 is not None else None,
                     "threshold": round(threshold, 2),
                     "confidence": round(confidence, 1),
                     "eyes_detected": 2,

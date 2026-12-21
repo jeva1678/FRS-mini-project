@@ -150,17 +150,39 @@ const SYNC_STORAGE_KEY = "frs_sync_bundle_v1";
 const ATTENDANCE_STORAGE_KEY = "frs_attendance_records";
 let syncInFlight = null;
 
-function getLocalDateStr() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+function getLocalDateStr(dateObj = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(dateObj);
+    const y = parts.find((p) => p.type === "year")?.value || "";
+    const m = parts.find((p) => p.type === "month")?.value || "";
+    const day = parts.find((p) => p.type === "day")?.value || "";
+    if (y && m && day) return `${y}-${m}-${day}`;
+  } catch (_) {}
+  const ist = new Date(dateObj.getTime() + 330 * 60000);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(ist.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
-function getLocalTimeStr() {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
+function getLocalTimeStr(dateObj = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    }).format(dateObj);
+  } catch (_) {
+    const ist = new Date(dateObj.getTime() + 330 * 60000);
+    return ist.toISOString().slice(11, 19);
+  }
 }
 
 function loadLocalAttendanceRecords() {
@@ -211,7 +233,12 @@ function upsertLocalAttendanceRecords(incoming, useBrowserTimestamp = false) {
   incoming.forEach((rec) => {
     const norm = normalize(rec);
     if (norm.roll_no && norm.date) {
-      byKey.set(`${norm.roll_no}_${norm.date}`, norm);
+      const key = `${norm.roll_no}_${norm.date}`;
+      // Enforce strictly one attendance record per student per IST day when auto-marking
+      if (useBrowserTimestamp && byKey.has(key) && String(byKey.get(key).status || "").toLowerCase() === "present") {
+        return;
+      }
+      byKey.set(key, norm);
     }
   });
 
@@ -875,7 +902,21 @@ async function detectFaceInBrowser(source) {
       return { detected: false, fallback: false, box: null, frame_width: vw, frame_height: vh };
     }
 
-    const bb = dets[0].boundingBox;
+    // Pick the largest/closest face bounding box in the frame (ignore background faces)
+    let largestDet = dets[0];
+    let largestArea =
+      (largestDet.boundingBox?.width || 0) * (largestDet.boundingBox?.height || 0);
+    for (let i = 1; i < dets.length; i += 1) {
+      const candidate = dets[i];
+      const area =
+        (candidate.boundingBox?.width || 0) * (candidate.boundingBox?.height || 0);
+      if (area > largestArea) {
+        largestDet = candidate;
+        largestArea = area;
+      }
+    }
+
+    const bb = largestDet.boundingBox;
     const rawW = Math.round(bb.width * vw);
     const rawH = Math.round(bb.height * vh);
     const rawX = Math.round((bb.xCenter - bb.width / 2) * vw);
@@ -1551,7 +1592,7 @@ function appendSessionLog(message, tone = "info") {
   if (!sessionLogEl) return;
   if (sessionEventCount === 0) sessionLogEl.innerHTML = "";
   sessionEventCount += 1;
-  const now = new Date().toLocaleTimeString();
+  const now = getLocalTimeStr();
   const colors = {
     marked: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
     dup: "border-sky-500/30 bg-sky-500/10 text-sky-300",
@@ -2399,9 +2440,17 @@ function computeLocalReviewSummary(allRecords, studentsList) {
   const presentDatesByRoll = new Map();
   let todayPresentCount = 0;
 
-  allRecords.forEach((r) => {
+  const dedupedByKey = new Map();
+  (Array.isArray(allRecords) ? allRecords : []).forEach((r) => {
     const recDate = String(r.date || "").slice(0, 10);
     const roll = String(r.roll_no || r.roll_number || "").trim().toUpperCase();
+    if (!roll || !recDate) return;
+    dedupedByKey.set(`${roll}_${recDate}`, { ...r, roll_no: roll, date: recDate });
+  });
+
+  dedupedByKey.forEach((r) => {
+    const recDate = r.date;
+    const roll = r.roll_no;
     const isPresent = String(r.status || "").toLowerCase() === "present";
     if (recDate) sessionDates.add(recDate);
     if (recDate === today && isPresent) {
@@ -2693,6 +2742,38 @@ document.getElementById("print-report-btn")?.addEventListener("click", () => {
   window.print();
 });
 
+document.getElementById("clear-attendance-btn")?.addEventListener("click", async (event) => {
+  const btn = event.currentTarget;
+  if (
+    !window.confirm(
+      "Clear ALL attendance records from Firestore, SQLite, and local storage? Enrolled students and face samples will remain untouched."
+    )
+  ) {
+    return;
+  }
+
+  btn.disabled = true;
+  try {
+    await window.frsCloud?.clearAllAttendanceFromCloud?.();
+    saveLocalAttendanceRecords([]);
+    saveAttendanceToBundle([]);
+    seenAlreadyMarked.clear();
+
+    const res = await apiFetch("/api/attendance/clear", { method: "DELETE" });
+    const students = loadSyncBundle()?.students || [];
+    const resetSummary = res?.summary || computeLocalReviewSummary([], students);
+    renderReviewSummary(resetSummary);
+    renderTodayAttendanceList([]);
+    await loadReviewAttendance();
+
+    showToast("All attendance records cleared. Recorded class days reset to 0.");
+  } catch (err) {
+    showToast(err.message || "Could not clear attendance records.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 document.getElementById("export-csv-btn")?.addEventListener("click", () => {
   const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
   if (records.length === 0) {
@@ -2721,7 +2802,7 @@ document.getElementById("export-csv-btn")?.addEventListener("click", () => {
   const dateVal = document.getElementById("review-date")?.value || "";
   const startVal = document.getElementById("review-start-date")?.value || "";
   const endVal = document.getElementById("review-end-date")?.value || "";
-  const suffix = dateVal || (startVal || endVal ? `${startVal || "start"}_to_${endVal || "latest"}` : new Date().toISOString().slice(0, 10));
+  const suffix = dateVal || (startVal || endVal ? `${startVal || "start"}_to_${endVal || "latest"}` : getLocalDateStr());
 
   const link = document.createElement("a");
   link.href = url;
