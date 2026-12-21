@@ -553,6 +553,58 @@ def api_enroll_complete():
     )
 
 
+@app.delete("/api/students/<roll_no>/samples/<int:sample_index>")
+@login_required_api
+def api_student_delete_sample(roll_no: str, sample_index: int):
+    """Delete a single face sample for a student, update count, and retrain PCA."""
+    try:
+        safe_roll = sanitize_roll_no(roll_no)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    student = get_student_by_roll(safe_roll)
+    if student is None:
+        return jsonify({"error": "Student not found."}), 404
+
+    try:
+        res = engine.delete_single_student_sample(safe_roll, sample_index)
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except IndexError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    update_student_sample_count(student["id"], res["sample_count"])
+
+    retrain_info = None
+    try:
+        retrain_info = engine.retrain_from_dataset()
+        if retrain_info.get("trained"):
+            save_model_meta(
+                n_components=retrain_info["n_components"],
+                n_samples=retrain_info["n_samples"],
+                n_students=retrain_info["n_students"],
+                explained_variance=retrain_info["explained_variance_ratio"],
+                model_path=retrain_info["model_path"],
+            )
+    except Exception as exc:
+        retrain_info = {"trained": False, "error": str(exc)}
+
+    return jsonify(
+        {
+            "ok": True,
+            "roll_no": safe_roll,
+            "sample_count": res["sample_count"],
+            "model": retrain_info,
+            "students": get_students(),
+            "sync_bundle": {
+                "students": get_students(),
+                "dataset": engine.export_dataset_samples(),
+                "model_b64": engine.export_model_b64(),
+            },
+        }
+    )
+
+
 @app.post("/api/sync-model")
 @login_required_api
 def api_sync_model():
@@ -591,7 +643,7 @@ def api_sync_model():
                     restored_students += 1
                 except ValueError:
                     pass
-            elif int(existing.get("sample_count") or 0) < sample_count:
+            elif int(existing.get("sample_count") or 0) != sample_count:
                 update_student_sample_count(existing["id"], sample_count)
 
     restored_attendance = restore_attendance_records(attendance) if isinstance(attendance, list) else 0
@@ -928,6 +980,7 @@ def api_attendance_recognize():
         face["roll_number"] = student["roll_no"]
         face["name"] = student["name"]
         face["section"] = student.get("section", "")
+        face["department"] = student.get("department", "Mathematics")
 
         if target_roll_no and str(student["roll_no"]).upper() != target_roll_no:
             face["target_mismatch"] = True
@@ -963,6 +1016,7 @@ def api_attendance_recognize():
         rec_result["matched"] = primary_face.get("matched", False)
         rec_result["name"] = primary_face.get("name", "Unknown")
         rec_result["roll_number"] = primary_face.get("roll_number")
+        rec_result["department"] = primary_face.get("department")
         rec_result["confidence"] = primary_face.get("confidence", 0.0)
         rec_result["distance"] = primary_face.get("distance")
         rec_result["d1"] = primary_face.get("d1")

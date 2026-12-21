@@ -268,10 +268,52 @@ window.frsCloud = {
     const roll = String(rollNumber || "").trim().toUpperCase();
     if (!roll) return false;
     try {
-      await deleteDoc(doc(db, "students", roll));
+      await Promise.all([
+        deleteDoc(doc(db, "students", roll)),
+        deleteDoc(doc(db, "students_embeddings", roll)),
+      ]);
       return true;
     } catch (err) {
       console.warn("Firestore deleteStudentFromCloud failed:", err);
+      return false;
+    }
+  },
+
+  async saveStudentEmbeddingsToCloud(student) {
+    if (!student) return false;
+    const roll = String(student.roll_no || student.roll_number || "").trim().toUpperCase();
+    if (!roll) return false;
+
+    try {
+      const bundle = window.loadSyncBundle?.() || {};
+      const rawDescriptors = Array.isArray(student.descriptors)
+        ? student.descriptors
+        : Array.isArray(bundle?.embeddings?.[roll])
+          ? bundle.embeddings[roll]
+          : [];
+
+      // Firestore does not allow nested arrays (number[][]); wrap each 128-D vector as { v: number[] }
+      const wrappedDescriptors = rawDescriptors
+        .filter((vec) => Array.isArray(vec) && vec.length === 128)
+        .map((vec) => ({ v: vec.map((n) => Number(n)) }));
+
+      await setDoc(
+        doc(db, "students_embeddings", roll),
+        {
+          roll_no: roll,
+          roll_number: roll,
+          name: student.name || "",
+          section: student.section || "",
+          department: student.department || "Mathematics",
+          descriptor_count: wrappedDescriptors.length,
+          descriptors: wrappedDescriptors,
+          updated_at: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn("Firestore saveStudentEmbeddingsToCloud failed:", err);
       return false;
     }
   },
@@ -284,16 +326,29 @@ window.frsCloud = {
 
     try {
       const docId = `${roll}_${recDate}`;
+      const docRef = doc(db, "attendance", docId);
+      const nextStatus = record.status || "Present";
+      let preservedTime = record.time || "";
+      try {
+        const existingSnap = await getDoc(docRef);
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data() || {};
+          if (existingData.time && existingData.status === nextStatus) {
+            preservedTime = existingData.time;
+          }
+        }
+      } catch (_) {}
+
       await setDoc(
-        doc(db, "attendance", docId),
+        docRef,
         {
           roll_no: roll,
           roll_number: roll,
           name: record.name || "",
           section: record.section || "",
           date: recDate,
-          time: record.time || "",
-          status: record.status || "Present",
+          time: preservedTime,
+          status: nextStatus,
           confidence: record.confidence ?? null,
           distance: record.distance ?? null,
           updated_at: new Date().toISOString(),
@@ -324,13 +379,15 @@ window.frsCloud = {
 
   async loadAllFromCloud() {
     try {
-      const [studentsSnap, attendanceSnap] = await Promise.all([
+      const [studentsSnap, embeddingsSnap, attendanceSnap] = await Promise.all([
         getDocs(collection(db, "students")),
+        getDocs(collection(db, "students_embeddings")),
         getDocs(collection(db, "attendance")),
       ]);
 
       const students = [];
       const dataset = {};
+      const embeddings = {};
 
       studentsSnap.forEach((docSnap) => {
         const d = docSnap.data() || {};
@@ -350,6 +407,19 @@ window.frsCloud = {
           sample_count: Number(d.sample_count ?? samples.length),
           created_at: d.created_at || "",
         });
+      });
+
+      embeddingsSnap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        const roll = String(d.roll_no || d.roll_number || docSnap.id || "").trim().toUpperCase();
+        if (!roll) return;
+        const rawList = Array.isArray(d.descriptors) ? d.descriptors : [];
+        const vectors = rawList
+          .map((item) => (Array.isArray(item) ? item : item?.v))
+          .filter((vec) => Array.isArray(vec) && vec.length === 128);
+        if (vectors.length > 0) {
+          embeddings[roll] = vectors;
+        }
       });
 
       const attendance = [];
@@ -373,11 +443,13 @@ window.frsCloud = {
 
       attendance.sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
 
-      if (students.length > 0 || attendance.length > 0) {
+      if (students.length > 0 || Object.keys(embeddings).length > 0 || attendance.length > 0) {
         const existingBundle = window.loadSyncBundle?.() || {};
         const nextStudents = students.length > 0 ? students : existingBundle.students || [];
         const nextDataset =
           Object.keys(dataset).length > 0 ? dataset : existingBundle.dataset || {};
+        const nextEmbeddings =
+          Object.keys(embeddings).length > 0 ? embeddings : existingBundle.embeddings || {};
         const nextAttendance =
           attendance.length > 0 ? attendance : existingBundle.attendance || [];
 
@@ -386,6 +458,7 @@ window.frsCloud = {
           ...existingBundle,
           students: nextStudents,
           dataset: nextDataset,
+          embeddings: nextEmbeddings,
           attendance: nextAttendance,
           model_b64: null,
         });
@@ -396,6 +469,7 @@ window.frsCloud = {
       return {
         ok: true,
         studentsCount: students.length,
+        embeddingsCount: Object.keys(embeddings).length,
         attendanceCount: attendance.length,
       };
     } catch (err) {

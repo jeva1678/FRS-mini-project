@@ -601,8 +601,28 @@
                     ></div>
                   </div>
                   <p id="pca-live-telemetry" class="mt-2.5 font-mono-math text-[11px] text-slate-400">
-                    Face Space: waiting · Euclidean d: — · Threshold: — · Eyes: —
+                    Waiting for camera · 128-D Face Engine ready
                   </p>
+                  <details class="mt-2 text-xs">
+                    <summary class="cursor-pointer select-none text-[11px] font-medium text-slate-400 hover:text-slate-200">
+                      Advanced: Classroom Lighting Threshold
+                    </summary>
+                    <div class="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-2">
+                      <label for="embedding-threshold-slider" class="text-[11px] text-slate-300">
+                        Max Distance (d1)
+                      </label>
+                      <input
+                        id="embedding-threshold-slider"
+                        type="range"
+                        min="0.42"
+                        max="0.54"
+                        step="0.01"
+                        value="0.48"
+                        class="math-slider h-1.5 flex-1 min-w-[120px] cursor-pointer"
+                      />
+                      <span id="embedding-threshold-value" class="font-mono-math text-[11px] font-semibold text-indigo-300">0.48</span>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- Backup Manual Attendance Entry -->
@@ -1343,6 +1363,8 @@
 
   <script src="/js/circles_bg.js"></script>
   <script type="module" src="/js/firebase-sync.js"></script>
+  <script src="/static/face-api.js"></script>
+  <script src="/static/face-embedding-engine.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
   <script src="/js/dashboard.js"></script>
 </body>

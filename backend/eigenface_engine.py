@@ -329,6 +329,43 @@ class EigenfaceEngine:
             "vectors_shape": [int(stacked.shape[0]), int(stacked.shape[1])],
         }
 
+    def delete_single_student_sample(self, roll_no: str, sample_index: int) -> dict[str, Any]:
+        """Delete one stored face sample (0-indexed) for roll_no and rebuild vectors.npy."""
+        import numpy as np
+        from PIL import Image
+
+        safe_roll = sanitize_roll_no(roll_no)
+        student_dir = resolve_student_dir(safe_roll)
+        if not student_dir.exists():
+            raise FileNotFoundError(f"No face dataset found for {safe_roll}.")
+
+        png_files = sorted(student_dir.glob("sample_*.png"))
+        if sample_index < 0 or sample_index >= len(png_files):
+            raise IndexError(f"Sample index {sample_index} out of range (0..{len(png_files) - 1}).")
+
+        remaining_bytes: list[bytes] = []
+        for idx, p in enumerate(png_files):
+            if idx != sample_index:
+                remaining_bytes.append(p.read_bytes())
+
+        shutil.rmtree(student_dir, ignore_errors=True)
+        if not remaining_bytes:
+            return {"roll_no": safe_roll, "sample_count": 0}
+
+        student_dir.mkdir(parents=True, exist_ok=True)
+        vectors: list = []
+        for idx, raw in enumerate(remaining_bytes, start=1):
+            gray_img = self._decode_grayscale(raw)
+            _, _, vector = self._normalize_pil_to_vector(gray_img)
+            out_path = student_dir / f"sample_{idx:02d}.png"
+            resized_raw = gray_img.resize(self.image_size, Image.Resampling.LANCZOS)
+            resized_raw.save(out_path, format="PNG")
+            vectors.append(vector)
+
+        stacked = np.vstack(vectors)
+        np.save(str(student_dir / "vectors.npy"), stacked)
+        return {"roll_no": safe_roll, "sample_count": len(remaining_bytes)}
+
     def delete_student_samples(self, roll_no: str) -> bool:
         """Remove a student's /dataset/<roll_no>/ directory if it exists."""
         try:
@@ -555,26 +592,41 @@ class EigenfaceEngine:
         model_b64: str | None = None,
         dataset: dict[str, list[str]] | None = None,
     ) -> dict[str, Any]:
-        """Restore /tmp dataset images and/or eigenface_model.pkl from browser cache."""
+        """Restore /tmp dataset images and/or eigenface_model.pkl keyed strictly by roll_no."""
+        dataset_changed = False
         if isinstance(dataset, dict):
+            normalized_dataset: dict[str, list[str]] = {}
             for roll_no, urls in dataset.items():
                 if not isinstance(urls, list) or not urls:
                     continue
                 try:
-                    student_dir = resolve_student_dir(str(roll_no))
+                    safe_roll = sanitize_roll_no(str(roll_no))
                 except ValueError:
                     continue
-                if not student_dir.exists() or not any(student_dir.glob("sample_*.png")):
-                    self.save_student_samples(str(roll_no), urls)
+                normalized_dataset[safe_roll] = urls
 
-        if model_b64 and isinstance(model_b64, str):
+            # Remove any stale student folders not present in the synced dataset
+            if DATASET_DIR.exists():
+                for existing_dir in DATASET_DIR.iterdir():
+                    if existing_dir.is_dir() and existing_dir.name.upper() not in normalized_dataset:
+                        shutil.rmtree(existing_dir, ignore_errors=True)
+                        dataset_changed = True
+
+            for safe_roll, urls in normalized_dataset.items():
+                student_dir = resolve_student_dir(safe_roll)
+                existing_pngs = sorted(student_dir.glob("sample_*.png")) if student_dir.exists() else []
+                if not student_dir.exists() or len(existing_pngs) != len(urls):
+                    self.save_student_samples(safe_roll, urls)
+                    dataset_changed = True
+
+        if model_b64 and isinstance(model_b64, str) and not dataset_changed:
             MODELS_DIR.mkdir(parents=True, exist_ok=True)
             raw = base64.b64decode(model_b64)
             self.model_path.write_bytes(raw)
             self._cached_model = None
             self._cached_mtime = 0.0
             self._load_model()
-        elif isinstance(dataset, dict) and dataset:
+        elif isinstance(dataset, dict) and (dataset_changed or not self.model_path.exists()):
             self.retrain_from_dataset()
 
         return self.status()

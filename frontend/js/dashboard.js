@@ -4,12 +4,20 @@
  * auto PCA retrain), Take Attendance, Review Attendance, and Math Lab (Eigenfaces).
  */
 
-const TOTAL_ENROLL_SAMPLES = 20;
+const TOTAL_ENROLL_SAMPLES = 15;
+const MAX_DESCRIPTORS_PER_STUDENT = 30;
+const INCREMENTAL_SAMPLE_COUNT = 4;
+const EMBEDDINGS_STORAGE_KEY = "frs_embeddings_v1";
+
+// 128-D Embedding Matching Thresholds (tunable 0.42–0.54 via Advanced slider)
+let EMBEDDING_DISTANCE_THRESHOLD = 0.48;
+const EMBEDDING_COSINE_MIN = 0.80;
+const EMBEDDING_MARGIN_MIN = 0.06;
 
 const TAB_META = {
   enroll: {
     title: "Enroll Student",
-    subtitle: "Capture 20 aligned face samples via browser face detection and auto-retrain PCA",
+    subtitle: "Capture 15 multi-pose face samples & 128-D embeddings, then auto-retrain PCA",
   },
   attendance: {
     title: "Take Attendance",
@@ -258,8 +266,64 @@ function getTodayLocalAttendance() {
   return loadLocalAttendanceRecords().filter((r) => String(r.date) === today);
 }
 
+function loadLocalEmbeddingsMap() {
+  try {
+    const bundle = loadSyncBundle();
+    if (bundle?.embeddings && typeof bundle.embeddings === "object") {
+      return bundle.embeddings;
+    }
+    const raw = localStorage.getItem(EMBEDDINGS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveLocalEmbeddingsMap(embeddingsMap) {
+  if (!embeddingsMap || typeof embeddingsMap !== "object") return;
+  try {
+    localStorage.setItem(EMBEDDINGS_STORAGE_KEY, JSON.stringify(embeddingsMap));
+  } catch (_) {}
+}
+
+function getPoseCue(sampleIndex, totalCount) {
+  const ratio = totalCount > 0 ? sampleIndex / totalCount : 0;
+  if (ratio < 0.27) return "Look straight at the camera";
+  if (ratio < 0.54) return "Turn head slightly left";
+  if (ratio < 0.80) return "Turn head slightly right";
+  return "Slight nod or natural smile";
+}
+
+function isDescriptorDuplicate(candidateVec, existingVecs, minDistance = 0.14) {
+  if (!Array.isArray(candidateVec) || !existingVecs.length) return false;
+  const distFn = window.frsFaceEngine?.euclideanDistance;
+  if (typeof distFn !== "function") return false;
+  for (let i = 0; i < existingVecs.length; i++) {
+    if (distFn(candidateVec, existingVecs[i]) < minDistance) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function mergeDescriptorsCapped(existingVecs, newVecs, maxCount = MAX_DESCRIPTORS_PER_STUDENT) {
+  const validExisting = (Array.isArray(existingVecs) ? existingVecs : []).filter(
+    (v) => Array.isArray(v) && v.length === 128
+  );
+  const validNew = (Array.isArray(newVecs) ? newVecs : []).filter(
+    (v) => Array.isArray(v) && v.length === 128
+  );
+  const combined = [...validExisting, ...validNew];
+  if (combined.length <= maxCount) return combined;
+  // Drop oldest vectors first so the newest lighting/pose adaptations are kept
+  return combined.slice(combined.length - maxCount);
+}
+
 function saveSyncBundle(bundle) {
   if (!bundle) return;
+  if (bundle.embeddings && typeof bundle.embeddings === "object") {
+    saveLocalEmbeddingsMap(bundle.embeddings);
+  }
   try {
     localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(bundle));
   } catch (err) {
@@ -268,6 +332,7 @@ function saveSyncBundle(bundle) {
         SYNC_STORAGE_KEY,
         JSON.stringify({
           students: bundle.students || [],
+          embeddings: bundle.embeddings || loadLocalEmbeddingsMap(),
           model_b64: bundle.model_b64 || null,
         })
       );
@@ -1245,37 +1310,87 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
   if (!camOk) return;
   await sleep(300);
 
-  // 2. Begin 20-sample guided capture loop for selected student
+  // 2. Begin 15-sample guided multi-pose capture + 128-D embedding extraction
   isEnrolling = true;
   stopHaarDetectionLoop();
   initFilmstrip(true);
   progressCard.classList.remove("hidden");
   progressBar.style.width = "0%";
   sampleCounter.textContent = `0 / ${TOTAL_ENROLL_SAMPLES}`;
-  stageLabel.textContent = `Capturing face samples for ${name || rollNo}…`;
+  stageLabel.textContent = "Loading Face Engine…";
   submitBtn.disabled = true;
   document.getElementById("capture-enroll-spinner")?.classList.remove("hidden");
   document.getElementById("capture-enroll-icon")?.classList.add("hidden");
   submitLabel.textContent = "Capturing Samples…";
-  setHaarBadge("capturing", "Capturing 0 / 20");
+  setHaarBadge("capturing", `Loading Engine…`);
 
   const collectedSamples = [];
+  const collectedDescriptors = [];
   let attempts = 0;
-  const maxAttempts = 90;
+  const maxAttempts = 110;
 
   try {
+    await window.frsFaceEngine?.ensureLoaded?.({
+      onStatus: ({ label }) => {
+        stageLabel.textContent = label;
+      },
+    });
+    setHaarBadge("capturing", `Capturing 0 / ${TOTAL_ENROLL_SAMPLES}`);
+
     while (collectedSamples.length < TOTAL_ENROLL_SAMPLES && attempts < maxAttempts) {
       attempts += 1;
-      const det = await detectFaceInBrowser(enrollVideo);
-      if (!det || !det.detected || !det.box) {
+      const cue = getPoseCue(collectedSamples.length, TOTAL_ENROLL_SAMPLES);
+
+      const embResult = window.frsFaceEngine
+        ? await window.frsFaceEngine.extractDescriptor(enrollVideo)
+        : null;
+
+      let detBox = null;
+      let frameW = enrollVideo.videoWidth || 640;
+      let frameH = enrollVideo.videoHeight || 480;
+
+      if (embResult && embResult.box) {
+        if (attempts < 75 && isDescriptorDuplicate(embResult.descriptor, collectedDescriptors, 0.14)) {
+          stageLabel.textContent = `${cue} (move slightly for next angle…)`;
+          await sleep(160);
+          continue;
+        }
+        detBox = {
+          x: embResult.box.x,
+          y: embResult.box.y,
+          w: embResult.box.width,
+          h: embResult.box.height,
+        };
+      } else if (!window.frsFaceEngine) {
+        const det = await detectFaceInBrowser(enrollVideo);
+        if (det && det.detected && det.box) {
+          detBox = det.box;
+          frameW = det.frame_width;
+          frameH = det.frame_height;
+        }
+      } else {
+        const reason = window.frsFaceEngine.getStatus?.().lastRejectionReason;
         clearOverlay();
-        stageLabel.textContent = "Hold still — searching for face…";
+        stageLabel.textContent =
+          reason === "blurry"
+            ? `${cue} — hold steady (blurry frame skipped)`
+            : reason === "tilted"
+              ? `${cue} — face closer to center`
+              : `${cue} — searching for clear face…`;
         setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
         await sleep(160);
         continue;
       }
 
-      const frameUrl = cropFace100x100(enrollVideo, det.box, 0.8);
+      if (!detBox) {
+        clearOverlay();
+        stageLabel.textContent = `${cue} — searching for face…`;
+        setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
+        await sleep(160);
+        continue;
+      }
+
+      const frameUrl = cropFace100x100(enrollVideo, detBox, 0.8);
       if (!frameUrl) {
         await sleep(150);
         continue;
@@ -1296,7 +1411,7 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
 
       if (response.status === 422) {
         clearOverlay();
-        stageLabel.textContent = "Hold still — face not detected, retrying…";
+        stageLabel.textContent = `${cue} — retrying…`;
         setHaarBadge("searching", `Waiting (${collectedSamples.length}/${TOTAL_ENROLL_SAMPLES})`);
         await sleep(180);
         continue;
@@ -1306,22 +1421,25 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
       }
 
       collectedSamples.push(data.preview_b64);
+      if (embResult?.descriptor) {
+        collectedDescriptors.push(embResult.descriptor);
+      }
       const count = collectedSamples.length;
       const pct = Math.round((count / TOTAL_ENROLL_SAMPLES) * 100);
 
       drawFaceOverlay(
-        det.box,
-        det.frame_width,
-        det.frame_height,
+        detBox,
+        frameW,
+        frameH,
         `Captured ${count}/${TOTAL_ENROLL_SAMPLES}`
       );
       setSampleSlot(count, data.preview_b64);
       progressBar.style.width = `${pct}%`;
       sampleCounter.textContent = `${count} / ${TOTAL_ENROLL_SAMPLES}`;
-      stageLabel.textContent = `Capturing face sample ${count} of ${TOTAL_ENROLL_SAMPLES}…`;
+      stageLabel.textContent = `${getPoseCue(count, TOTAL_ENROLL_SAMPLES)} (${count}/${TOTAL_ENROLL_SAMPLES})`;
       setHaarBadge("capturing", `Capturing ${count} / ${TOTAL_ENROLL_SAMPLES}`);
 
-      await sleep(140);
+      await sleep(180);
     }
 
     if (collectedSamples.length < TOTAL_ENROLL_SAMPLES) {
@@ -1330,8 +1448,8 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
       );
     }
 
-    // 4. Persist to SQLite + /dataset/<roll_no>/ + auto-retrain PCA Eigenfaces
-    stageLabel.textContent = "Saving matrices & retraining Eigenfaces (PCA)…";
+    // 4. Persist to SQLite + /dataset/<roll_no>/ + auto-retrain PCA Eigenfaces + 128-D embeddings
+    stageLabel.textContent = "Saving matrices, 128-D embeddings & retraining PCA…";
     submitLabel.textContent = "Retraining PCA…";
 
     const enrolled = await apiFetch("/api/enroll/complete", {
@@ -1345,7 +1463,7 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
     });
 
     const m = enrolled.model || {};
-    stageLabel.textContent = "Enrollment complete & PCA model updated!";
+    stageLabel.textContent = "Enrollment complete & 128-D embeddings saved!";
     setHaarBadge("locked", "Enrollment Complete");
 
     const modelSummary = m.trained
@@ -1354,20 +1472,40 @@ document.getElementById("capture-enroll-btn")?.addEventListener("click", async (
 
     resultCard.innerHTML = `
       <p class="font-semibold text-emerald-300">✓ Enrolled ${escapeHtml(enrolled.student.name)} (${escapeHtml(enrolled.student.roll_no)} · ${escapeHtml(enrolled.student.section)})</p>
-      <p class="mt-1 text-emerald-200/80">${enrolled.dataset.saved_count} face samples saved · ${escapeHtml(modelSummary)}</p>
+      <p class="mt-1 text-emerald-200/80">${enrolled.dataset.saved_count} grayscale matrices · ${collectedDescriptors.length} 128-D embeddings · ${escapeHtml(modelSummary)}</p>
     `;
     resultCard.classList.remove("hidden");
 
+    const existingEmbeddings = loadLocalEmbeddingsMap();
+    const nextEmbeddings = {
+      ...existingEmbeddings,
+      [enrolled.student.roll_no]: mergeDescriptorsCapped([], collectedDescriptors),
+    };
+
     if (enrolled.sync_bundle) {
-      saveSyncBundle(enrolled.sync_bundle);
+      saveSyncBundle({
+        ...enrolled.sync_bundle,
+        embeddings: nextEmbeddings,
+      });
+    } else {
+      const existingBundle = loadSyncBundle() || {};
+      saveSyncBundle({
+        ...existingBundle,
+        embeddings: nextEmbeddings,
+      });
     }
+
     window.frsCloud?.saveStudentToCloud?.({
       ...enrolled.student,
       samples:
         enrolled.sync_bundle?.dataset?.[enrolled.student.roll_no] || collectedSamples,
     });
+    window.frsCloud?.saveStudentEmbeddingsToCloud?.({
+      ...enrolled.student,
+      descriptors: nextEmbeddings[enrolled.student.roll_no],
+    });
 
-    showToast(`Enrolled ${enrolled.student.name} & retrained Eigenfaces model.`);
+    showToast(`Enrolled ${enrolled.student.name} (${collectedDescriptors.length} 128-D embeddings).`);
     await loadStudents();
     if (enrollSelect) enrollSelect.value = enrolled.student.roll_no;
   } catch (err) {
@@ -1503,13 +1641,48 @@ async function loadStudents() {
       return;
     }
 
+    const bundleDataset = loadSyncBundle()?.dataset || {};
+    const bundleEmbeddings = loadLocalEmbeddingsMap();
+    const expandedRolls = window.__expandedSampleRolls || new Set();
+    window.__expandedSampleRolls = expandedRolls;
+
     tbody.innerHTML = students
       .map((s) => {
-        const count = Number(s.sample_count || 0);
+        const rollKey = String(s.roll_no || "").trim().toUpperCase();
+        const storedSamples = Array.isArray(bundleDataset[rollKey]) ? bundleDataset[rollKey] : [];
+        const storedEmbeddings = Array.isArray(bundleEmbeddings[rollKey]) ? bundleEmbeddings[rollKey] : [];
+        const count = Number(s.sample_count ?? storedSamples.length ?? 0);
+        const embBadge =
+          storedEmbeddings.length > 0
+            ? ` <span class="ml-1 rounded-full bg-indigo-500/15 px-2 py-0.5 font-mono-math text-[10px] font-semibold text-indigo-300 ring-1 ring-indigo-500/30">${storedEmbeddings.length} 128-D</span>`
+            : "";
         const statusBadge =
           count > 0
-            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">Enrolled — ${count} samples</span>`
-            : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+            ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">Enrolled — ${count} samples</span>${embBadge}`
+            : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-xs font-semibold text-amber-300 ring-1 ring-amber-500/30">Pending</span>${embBadge}`;
+        const isExpanded = expandedRolls.has(rollKey);
+        const thumbsHtml =
+          storedSamples.length > 0
+            ? storedSamples
+                .map(
+                  (src, idx) => `
+                  <div class="group relative overflow-hidden rounded-lg border border-slate-700/70 bg-slate-950">
+                    <img src="${src}" alt="${escapeHtml(s.name)} sample ${idx + 1}" class="h-16 w-16 object-cover pixelated" />
+                    <button
+                      type="button"
+                      data-delete-sample-roll="${escapeHtml(rollKey)}"
+                      data-delete-sample-idx="${idx}"
+                      title="Delete Sample #${idx + 1}"
+                      class="absolute right-0.5 top-0.5 rounded bg-rose-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white opacity-90 transition hover:bg-rose-500"
+                    >
+                      ×
+                    </button>
+                    <span class="block bg-slate-900/90 py-0.5 text-center font-mono-math text-[9px] text-slate-300">#${idx + 1}</span>
+                  </div>`
+                )
+                .join("")
+            : `<p class="text-xs text-slate-400">No stored face thumbnails cached for ${escapeHtml(rollKey)}. Click Re-enroll to capture samples.</p>`;
+
         return `
         <tr class="hover:bg-slate-800/40">
           <td class="px-4 py-3 font-mono-math text-xs text-indigo-300">${escapeHtml(s.roll_no)}</td>
@@ -1518,7 +1691,23 @@ async function loadStudents() {
           <td class="px-4 py-3">${statusBadge}</td>
           <td class="px-4 py-3 text-xs text-slate-400">${escapeHtml(s.created_at || "")}</td>
           <td class="px-4 py-3 text-right">
-            <div class="inline-flex items-center justify-end gap-2">
+            <div class="inline-flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                data-add-samples-roll="${escapeHtml(rollKey)}"
+                data-add-samples-name="${escapeHtml(s.name)}"
+                data-add-samples-section="${escapeHtml(s.section || "")}"
+                class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+              >
+                Add More Samples
+              </button>
+              <button
+                type="button"
+                data-view-samples-roll="${escapeHtml(rollKey)}"
+                class="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+              >
+                ${isExpanded ? "Hide Samples" : "View Samples"}
+              </button>
               <button
                 type="button"
                 data-reenroll-roll="${escapeHtml(s.roll_no)}"
@@ -1537,9 +1726,234 @@ async function loadStudents() {
               </button>
             </div>
           </td>
+        </tr>
+        <tr data-samples-drawer="${escapeHtml(rollKey)}" class="${isExpanded ? "" : "hidden"} bg-slate-950/60">
+          <td colspan="6" class="px-4 py-4">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-semibold text-white">
+                  Stored Face Samples — ${escapeHtml(s.name)} (${escapeHtml(rollKey)})
+                </p>
+                <p class="text-[11px] text-slate-400">
+                  Showing ${storedSamples.length} stored thumbnail(s) · Database count: ${count}
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-reenroll-roll="${escapeHtml(s.roll_no)}"
+                  data-reenroll-name="${escapeHtml(s.name)}"
+                  class="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+                >
+                  Re-enroll
+                </button>
+                <button
+                  type="button"
+                  data-delete-roll="${escapeHtml(s.roll_no)}"
+                  data-delete-name="${escapeHtml(s.name)}"
+                  class="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+                >
+                  Delete Student
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2.5">
+              ${thumbsHtml}
+            </div>
+          </td>
         </tr>`;
       })
       .join("");
+
+    tbody.querySelectorAll("[data-add-samples-roll]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (isEnrolling) return;
+        const rollKey = btn.getAttribute("data-add-samples-roll") || "";
+        const name = btn.getAttribute("data-add-samples-name") || rollKey;
+        const section = btn.getAttribute("data-add-samples-section") || "";
+        if (!rollKey) return;
+
+        if (enrollSelect) {
+          enrollSelect.value = rollKey;
+          enrollSelect.dispatchEvent(new Event("change"));
+        }
+
+        const camOk = await startEnrollCamera();
+        if (!camOk) return;
+        document.getElementById("enroll-camera-card")?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+
+        const progressCard = document.getElementById("enroll-progress-card");
+        const stageLabel = document.getElementById("enroll-stage-label");
+        const sampleCounter = document.getElementById("enroll-sample-counter");
+        const progressBar = document.getElementById("enroll-progress-bar");
+
+        isEnrolling = true;
+        btn.disabled = true;
+        stopHaarDetectionLoop();
+        progressCard?.classList.remove("hidden");
+        if (progressBar) progressBar.style.width = "0%";
+        if (sampleCounter) sampleCounter.textContent = `0 / ${INCREMENTAL_SAMPLE_COUNT}`;
+        if (stageLabel) stageLabel.textContent = `Loading Face Engine for ${name}…`;
+
+        const newDescriptors = [];
+        let attempts = 0;
+        try {
+          await window.frsFaceEngine?.ensureLoaded?.();
+          const existingMap = loadLocalEmbeddingsMap();
+          const priorVecs = Array.isArray(existingMap[rollKey]) ? existingMap[rollKey] : [];
+
+          while (newDescriptors.length < INCREMENTAL_SAMPLE_COUNT && attempts < 50) {
+            attempts += 1;
+            const cue =
+              newDescriptors.length % 2 === 0
+                ? "Vary angle slightly (glasses/lighting)"
+                : "Turn slightly or nod naturally";
+            const res = await window.frsFaceEngine.extractDescriptor(enrollVideo);
+            if (!res || !res.descriptor) {
+              if (stageLabel) stageLabel.textContent = `${cue} — searching for clear face…`;
+              await sleep(160);
+              continue;
+            }
+            if (attempts < 35 && isDescriptorDuplicate(res.descriptor, [...priorVecs, ...newDescriptors], 0.12)) {
+              if (stageLabel) stageLabel.textContent = `${cue} — move slightly for a new angle…`;
+              await sleep(160);
+              continue;
+            }
+            newDescriptors.push(res.descriptor);
+            const c = newDescriptors.length;
+            if (progressBar) progressBar.style.width = `${Math.round((c / INCREMENTAL_SAMPLE_COUNT) * 100)}%`;
+            if (sampleCounter) sampleCounter.textContent = `${c} / ${INCREMENTAL_SAMPLE_COUNT}`;
+            if (stageLabel) stageLabel.textContent = `Captured extra sample ${c} / ${INCREMENTAL_SAMPLE_COUNT}…`;
+            drawFaceOverlay(
+              { x: res.box.x, y: res.box.y, w: res.box.width, h: res.box.height },
+              enrollVideo.videoWidth || 640,
+              enrollVideo.videoHeight || 480,
+              `Added ${c}/${INCREMENTAL_SAMPLE_COUNT}`
+            );
+            await sleep(220);
+          }
+
+          if (newDescriptors.length === 0) {
+            throw new Error("Could not capture clear additional face samples.");
+          }
+
+          const merged = mergeDescriptorsCapped(priorVecs, newDescriptors, MAX_DESCRIPTORS_PER_STUDENT);
+          const nextEmbeddings = { ...existingMap, [rollKey]: merged };
+          const bundle = loadSyncBundle() || {};
+          saveSyncBundle({ ...bundle, embeddings: nextEmbeddings });
+
+          await window.frsCloud?.saveStudentEmbeddingsToCloud?.({
+            roll_no: rollKey,
+            name,
+            section,
+            descriptors: merged,
+          });
+
+          if (stageLabel) stageLabel.textContent = `Added ${newDescriptors.length} samples (Total: ${merged.length} 128-D)`;
+          showToast(`Added ${newDescriptors.length} sample(s) for ${name} (Total: ${merged.length} 128-D embeddings).`);
+          await loadStudents();
+        } catch (err) {
+          showToast(err.message || "Failed to add samples.", "error");
+        } finally {
+          isEnrolling = false;
+          btn.disabled = false;
+          startHaarDetectionLoop();
+        }
+      });
+    });
+
+    tbody.querySelectorAll("[data-view-samples-roll]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rollKey = btn.getAttribute("data-view-samples-roll") || "";
+        const drawer = tbody.querySelector(`[data-samples-drawer="${CSS.escape(rollKey)}"]`);
+        if (!drawer) return;
+        const willExpand = drawer.classList.contains("hidden");
+        drawer.classList.toggle("hidden", !willExpand);
+        if (willExpand) {
+          expandedRolls.add(rollKey);
+          btn.textContent = "Hide Samples";
+        } else {
+          expandedRolls.delete(rollKey);
+          btn.textContent = "View Samples";
+        }
+      });
+    });
+
+    tbody.querySelectorAll("[data-delete-sample-roll]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const rollKey = btn.getAttribute("data-delete-sample-roll") || "";
+        const sampleIdx = Number(btn.getAttribute("data-delete-sample-idx"));
+        if (!rollKey || Number.isNaN(sampleIdx)) return;
+        if (!window.confirm(`Delete sample #${sampleIdx + 1} for ${rollKey}?`)) {
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const existingBundle = loadSyncBundle() || {};
+          const nextDataset = { ...(existingBundle.dataset || {}) };
+          const currentSamples = Array.isArray(nextDataset[rollKey]) ? [...nextDataset[rollKey]] : [];
+          if (sampleIdx >= 0 && sampleIdx < currentSamples.length) {
+            currentSamples.splice(sampleIdx, 1);
+          }
+          if (currentSamples.length > 0) {
+            nextDataset[rollKey] = currentSamples;
+          } else {
+            delete nextDataset[rollKey];
+          }
+
+          let backendSyncRes = null;
+          try {
+            backendSyncRes = await apiFetch(
+              `/api/students/${encodeURIComponent(rollKey)}/samples/${sampleIdx}`,
+              { method: "DELETE" }
+            );
+          } catch (_) {
+            // If /tmp on Vercel had cold-started, re-sync from updated local dataset & force retrain
+            backendSyncRes = null;
+          }
+
+          const studentObj =
+            (backendSyncRes?.students || existingBundle.students || []).find(
+              (st) => String(st.roll_no || "").toUpperCase() === rollKey
+            ) || { roll_no: rollKey };
+
+          const updatedStudents = (backendSyncRes?.students || existingBundle.students || []).map((st) =>
+            String(st.roll_no || "").toUpperCase() === rollKey
+              ? { ...st, sample_count: currentSamples.length }
+              : st
+          );
+
+          saveSyncBundle({
+            ...existingBundle,
+            students: updatedStudents,
+            dataset: backendSyncRes?.sync_bundle?.dataset || nextDataset,
+            model_b64: backendSyncRes?.sync_bundle?.model_b64 ?? null,
+          });
+
+          if (!backendSyncRes) {
+            await syncModelToBackendIfNeeded();
+          }
+
+          await window.frsCloud?.saveStudentToCloud?.({
+            ...studentObj,
+            roll_no: rollKey,
+            sample_count: currentSamples.length,
+            samples: currentSamples,
+          });
+
+          reconCache.clear();
+          showToast(`Deleted sample #${sampleIdx + 1} for ${rollKey} and rebuilt PCA model.`);
+          await loadStudents();
+        } catch (err) {
+          showToast(err.message || "Failed to delete sample.", "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
 
     tbody.querySelectorAll("[data-reenroll-roll]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1578,6 +1992,8 @@ async function loadStudents() {
           const existingBundle = loadSyncBundle() || {};
           const nextDataset = { ...(existingBundle.dataset || {}) };
           delete nextDataset[roll];
+          const nextEmbeddings = { ...loadLocalEmbeddingsMap() };
+          delete nextEmbeddings[String(roll || "").trim().toUpperCase()];
           const nextStudents = Array.isArray(res?.students)
             ? res.students
             : (existingBundle.students || []).filter((st) => st.roll_no !== roll);
@@ -1585,6 +2001,7 @@ async function loadStudents() {
             ...existingBundle,
             students: nextStudents,
             dataset: res?.sync_bundle?.dataset || nextDataset,
+            embeddings: nextEmbeddings,
             model_b64: res?.sync_bundle?.model_b64 ?? null,
           });
           reconCache.clear();
@@ -1944,32 +2361,35 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
       pillBg = "rgba(245, 158, 11, 0.94)";
       pillText = "#451a03";
       line1 = `Mismatch: ${face.name} (${face.roll_no})`;
-      line2 = `d = ${distStr} · Expected ${face.expected_roll_no}`;
-    } else if (face.verifying) {
-      stroke = "#6366f1"; // Indigo (Verifying 2-of-3 frame consensus)
-      pillBg = "rgba(99, 102, 241, 0.92)";
-      pillText = "#eef2ff";
-      line1 = "Verifying...";
-      line2 = `d = ${distStr} · Stabilizing match`;
+      line2 = `d1 = ${distStr} · Expected ${face.expected_roll_no}`;
+    } else if (face.verifying || face.ambiguous) {
+      stroke = "#f59e0b"; // Amber (Ambiguous or verifying 3-of-4 frame consensus)
+      pillBg = "rgba(245, 158, 11, 0.94)";
+      pillText = "#451a03";
+      line1 = "Hold still · Verifying...";
+      line2 =
+        face.d2 !== null && face.d2 !== undefined
+          ? `d1 = ${distStr} · d2 = ${Number(face.d2).toFixed(2)}`
+          : `d1 = ${distStr} · Stabilizing match`;
     } else if (face.matched) {
       if (face.marked_now) {
         stroke = "#34d399"; // Green (Newly Marked Present)
         pillBg = "rgba(16, 185, 129, 0.92)";
         pillText = "#022c22";
         line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
-        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · Marked Present`;
+        line2 = `d1 = ${distStr} ${cmpOp} ${threshStr} · Marked Present`;
       } else if (face.already_marked) {
         stroke = "#14b8a6"; // Teal/Green (Already Marked Today)
         pillBg = "rgba(20, 184, 166, 0.92)";
         pillText = "#042f2e";
         line1 = `${face.name} (${face.roll_no}) · Attendance Already Marked`;
-        line2 = `d = ${distStr} ${cmpOp} ${threshStr}`;
+        line2 = `d1 = ${distStr} ${cmpOp} ${threshStr}`;
       } else {
         stroke = "#38bdf8"; // Sky (Matched, awaiting liveness)
         pillBg = "rgba(56, 189, 248, 0.92)";
         pillText = "#082f49";
         line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
-        line2 = `d = ${distStr} ${cmpOp} ${threshStr} · Verify Liveness`;
+        line2 = `d1 = ${distStr} ${cmpOp} ${threshStr} · Verify Liveness`;
       }
     }
 
@@ -2041,12 +2461,175 @@ modeSingleBtn?.addEventListener("click", () => setAttendanceScanMode("single"));
 function resetAttendanceRecognitionState(message = "Face Space: awaiting face") {
   currentMatchedStudent = null;
   recognitionHistory = [];
+  multiFaceTracks = [];
   lastConfirmedFace = null;
   lastFaceCenterX = null;
   clearAttendanceOverlay();
   if (pcaTelemetryEl && message) {
     pcaTelemetryEl.textContent = message;
   }
+}
+
+// Multi-face spatial track buffers for 3-of-4 frame consensus
+let multiFaceTracks = []; // [{ id, cx, cy, history: [{ key, result }], lastConfirmed }]
+let nextTrackId = 1;
+
+const embThresholdSlider = document.getElementById("embedding-threshold-slider");
+const embThresholdValueEl = document.getElementById("embedding-threshold-value");
+if (embThresholdSlider) {
+  embThresholdSlider.value = String(EMBEDDING_DISTANCE_THRESHOLD);
+  if (embThresholdValueEl) embThresholdValueEl.textContent = EMBEDDING_DISTANCE_THRESHOLD.toFixed(2);
+  embThresholdSlider.addEventListener("input", () => {
+    const val = Number(embThresholdSlider.value);
+    if (Number.isFinite(val)) {
+      EMBEDDING_DISTANCE_THRESHOLD = Math.max(0.42, Math.min(0.54, val));
+      if (embThresholdValueEl) embThresholdValueEl.textContent = EMBEDDING_DISTANCE_THRESHOLD.toFixed(2);
+    }
+  });
+}
+
+function getEnrolledEmbeddingBank() {
+  const bundle = loadSyncBundle() || {};
+  const students = Array.isArray(bundle.students) ? bundle.students : [];
+  const embeddingsMap = loadLocalEmbeddingsMap();
+  const studentByRoll = new Map();
+  students.forEach((s) => {
+    const r = String(s.roll_no || s.roll_number || "").trim().toUpperCase();
+    if (r) studentByRoll.set(r, s);
+  });
+
+  const bank = [];
+  Object.entries(embeddingsMap).forEach(([rollRaw, vecs]) => {
+    const roll = String(rollRaw || "").trim().toUpperCase();
+    const validVecs = Array.isArray(vecs)
+      ? vecs.filter((v) => Array.isArray(v) && v.length === 128)
+      : [];
+    if (!roll || validVecs.length === 0) return;
+
+    const centroid = new Array(128).fill(0);
+    for (let i = 0; i < validVecs.length; i++) {
+      for (let j = 0; j < 128; j++) centroid[j] += validVecs[i][j];
+    }
+    for (let j = 0; j < 128; j++) centroid[j] /= validVecs.length;
+    const normCentroid = window.frsFaceEngine?.l2Normalize
+      ? window.frsFaceEngine.l2Normalize(centroid)
+      : centroid;
+
+    const st = studentByRoll.get(roll) || {};
+    bank.push({
+      roll,
+      student_id: st.id ?? null,
+      name: st.name || roll,
+      section: st.section || "",
+      vectors: validVecs,
+      centroid: normCentroid,
+    });
+  });
+
+  return bank;
+}
+
+function matchEmbedding128D(descriptor, bank, targetRoll = "") {
+  const distFn = window.frsFaceEngine?.euclideanDistance;
+  const cosFn = window.frsFaceEngine?.cosineSimilarity;
+  const threshold = EMBEDDING_DISTANCE_THRESHOLD;
+
+  if (!distFn || !cosFn || !bank.length) {
+    return {
+      matched: false,
+      ambiguous: false,
+      roll_no: null,
+      name: "Unknown",
+      d1: 9.99,
+      d2: null,
+      cos: 0,
+      confidence: 0,
+      threshold,
+      studentsLoaded: bank.length,
+    };
+  }
+
+  const scored = bank.map((entry) => {
+    const dists = entry.vectors.map((v) => distFn(descriptor, v)).sort((a, b) => a - b);
+    const topK = Math.min(3, dists.length);
+    let topSum = 0;
+    for (let i = 0; i < topK; i++) topSum += dists[i];
+    const top3Mean = topSum / topK;
+    const dCentroid = distFn(descriptor, entry.centroid);
+    const combinedDist = 0.55 * dCentroid + 0.45 * top3Mean;
+    const cosSim = cosFn(descriptor, entry.centroid);
+    return { entry, dist: combinedDist, cos: cosSim };
+  });
+
+  scored.sort((a, b) => a.dist - b.dist);
+  const best = scored[0];
+  const runnerUp = scored.length >= 2 ? scored[1] : null;
+
+  const cosSorted = [...scored].sort((a, b) => b.cos - a.cos);
+  const cosBest = cosSorted[0];
+
+  const d1 = best.dist;
+  const d2 = runnerUp ? runnerUp.dist : null;
+  const cos1 = best.cos;
+
+  const distOk = d1 <= threshold;
+  const cosOk = cosBest.entry.roll === best.entry.roll && cos1 >= EMBEDDING_COSINE_MIN;
+  const marginOk = d2 === null || d2 - d1 >= EMBEDDING_MARGIN_MIN;
+
+  const matched = Boolean(distOk && cosOk && marginOk);
+  const ambiguous = Boolean(distOk && (!cosOk || !marginOk));
+
+  const confRaw = Math.max(0, Math.min(99.9, 100 * (1 - d1 / (threshold * 1.45))));
+  const confidence = Number(confRaw.toFixed(1));
+  const targetMismatch = Boolean(matched && targetRoll && best.entry.roll !== targetRoll);
+
+  return {
+    matched,
+    ambiguous,
+    target_mismatch: targetMismatch,
+    expected_roll_no: targetMismatch ? targetRoll : undefined,
+    roll_no: matched ? best.entry.roll : null,
+    roll_number: matched ? best.entry.roll : null,
+    student_id: matched ? best.entry.student_id : null,
+    name: matched ? best.entry.name : "Unknown",
+    section: matched ? best.entry.section : "",
+    distance: Number(d1.toFixed(2)),
+    d1: Number(d1.toFixed(2)),
+    d2: d2 !== null ? Number(d2.toFixed(2)) : null,
+    cos: Number(cos1.toFixed(2)),
+    confidence,
+    threshold: Number(threshold.toFixed(2)),
+    studentsLoaded: bank.length,
+  };
+}
+
+function assignTrackForFace(cx, cy) {
+  let bestTrack = null;
+  let bestDist = 0.25; // > 25% frame width shift clears/splits track
+  for (const tr of multiFaceTracks) {
+    if (tr._matchedThisTick) continue;
+    const d = Math.hypot(cx - tr.cx, cy - tr.cy);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestTrack = tr;
+    }
+  }
+  if (bestTrack) {
+    bestTrack.cx = cx;
+    bestTrack.cy = cy;
+    bestTrack._matchedThisTick = true;
+    return bestTrack;
+  }
+  const created = {
+    id: nextTrackId++,
+    cx,
+    cy,
+    history: [],
+    lastConfirmed: null,
+    _matchedThisTick: true,
+  };
+  multiFaceTracks.push(created);
+  return created;
 }
 
 async function runAttendanceTick() {
@@ -2065,195 +2648,201 @@ async function runAttendanceTick() {
     // 1. Capture a brand-new frame from live <video> onto an offscreen canvas every tick
     const freshFrameCanvas = captureFreshVideoCanvas(videoEl);
     if (!freshFrameCanvas) {
+      multiFaceTracks = [];
       resetAttendanceRecognitionState();
       return;
     }
 
-    // 2. Run MediaPipe face detection on that fresh frame canvas
-    const det = await detectFaceInBrowser(freshFrameCanvas);
+    const frameW = freshFrameCanvas.width || videoEl.videoWidth || 640;
+    const frameH = freshFrameCanvas.height || videoEl.videoHeight || 480;
+
+    // 2. Run in-browser 128-D multi-face extraction
+    if (!window.frsFaceEngine) {
+      resetAttendanceRecognitionState("128-D Face Engine not loaded.");
+      return;
+    }
+    const extractedFaces = await window.frsFaceEngine.extractAllDescriptors(freshFrameCanvas);
     if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
 
-    if (!det || !det.detected || !det.box) {
-      resetAttendanceRecognitionState("Face Space: awaiting face · No face detected");
+    const bank = getEnrolledEmbeddingBank();
+    if (bank.length === 0) {
+      multiFaceTracks = [];
+      resetAttendanceRecognitionState("No 128-D student embeddings loaded — enroll a student first.");
       return;
     }
 
-    // Clear rolling buffer if the face bounding box center shifts sharply (> 25% of frame width)
-    const currCenterX = (det.box.x + det.box.w / 2) / Math.max(1, det.frame_width);
-    if (lastFaceCenterX !== null && Math.abs(currCenterX - lastFaceCenterX) > 0.25) {
-      recognitionHistory = [];
-      lastConfirmedFace = null;
-    }
-    lastFaceCenterX = currCenterX;
-
-    // 3. Crop the current face bounding box from the exact fresh frame
-    const livenessState = advanceBrowserLiveness(det, videoEl);
-    const frameUrl = cropFace100x100(freshFrameCanvas, det.box, 0.8);
-    if (!frameUrl) {
-      resetAttendanceRecognitionState();
+    if (!extractedFaces || extractedFaces.length === 0) {
+      multiFaceTracks = [];
+      resetAttendanceRecognitionState(`No clear face detected · ${bank.length} students loaded`);
       return;
     }
 
-    // Always let client 2-of-3 consensus gate marking so a single noisy frame never marks
-    const payload = {
-      image: frameUrl,
-      box: det.box,
-      frame_width: det.frame_width,
-      frame_height: det.frame_height,
-      session_token: attendanceSessionToken,
-      instant_mark: false,
-      ...(targetRoll ? { target_roll_no: targetRoll } : {}),
+    // Primary face drives Anti-Spoofing Liveness Check
+    const primaryBox = {
+      x: extractedFaces[0].box.x,
+      y: extractedFaces[0].box.y,
+      w: extractedFaces[0].box.width,
+      h: extractedFaces[0].box.height,
     };
+    const livenessState = advanceBrowserLiveness(
+      { detected: true, box: primaryBox, frame_width: frameW, frame_height: frameH },
+      videoEl
+    );
 
-    let res = await apiFetch("/api/recognize", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
-
-    if (!res.model_trained) {
-      const bundle = loadSyncBundle();
-      if (!bundle?.dataset || Object.keys(bundle.dataset).length === 0) {
-        await window.frsCloud?.loadAllFromCloud?.();
-      }
-      const synced = await window.syncModelToBackendIfNeeded?.();
-      if (synced && attendanceCameraStream && attendanceSessionToken && seq === recognitionSeq) {
-        res = await apiFetch("/api/recognize", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      }
-    }
-
-    if (!attendanceCameraStream || !attendanceSessionToken || seq !== recognitionSeq) return;
-
-    if (!res.model_trained) {
-      resetAttendanceRecognitionState("Eigenfaces model not trained yet — enroll a student first.");
-      return;
-    }
-
-    const faces = res.faces || [];
-    if (faces.length === 0) {
-      resetAttendanceRecognitionState(
-        `Face Space: awaiting face · Threshold: ${res.threshold} · Eigenfaces: ${res.n_components}`
-      );
-      return;
-    }
-
-    const f = faces[0];
-    const candidateKey =
-      f.matched && !f.target_mismatch
-        ? String(f.roll_no || f.roll_number || "unknown").toUpperCase()
-        : "unknown";
-
-    recognitionHistory.push({ key: candidateKey, face: f });
-    if (recognitionHistory.length > 3) {
-      recognitionHistory = recognitionHistory.slice(-3);
-    }
-
-    // Count votes across the last 3 consecutive frames
-    const counts = new Map();
-    recognitionHistory.forEach((entry) => {
-      counts.set(entry.key, (counts.get(entry.key) || 0) + 1);
+    multiFaceTracks.forEach((tr) => {
+      tr._matchedThisTick = false;
     });
 
-    let consensusKey = null;
-    for (const [key, count] of counts.entries()) {
-      if (count >= 2) {
-        consensusKey = key;
-        break;
-      }
-    }
+    const todayLocal = getTodayLocalAttendance();
+    const displayFaces = [];
+    const newlyMarked = [];
 
-    let displayFace;
-    if (consensusKey && consensusKey !== "unknown") {
-      const latestMatch =
-        [...recognitionHistory].reverse().find((e) => e.key === consensusKey)?.face || f;
-      displayFace = { ...latestMatch, box: f.box };
-      lastConfirmedFace = displayFace;
-      currentMatchedStudent = {
-        roll_no: displayFace.roll_no || displayFace.roll_number || "",
-        name: displayFace.name || "",
-        confidence: displayFace.confidence,
-        distance: displayFace.distance,
+    for (let i = 0; i < extractedFaces.length; i++) {
+      const ext = extractedFaces[i];
+      const box = {
+        x: ext.box.x,
+        y: ext.box.y,
+        w: ext.box.width,
+        h: ext.box.height,
       };
-    } else if (consensusKey === "unknown") {
-      lastConfirmedFace = null;
-      currentMatchedStudent = null;
-      displayFace = f;
-    } else if (lastConfirmedFace) {
-      displayFace = { ...lastConfirmedFace, box: f.box, marked_now: false };
-    } else {
-      currentMatchedStudent = null;
-      displayFace = { ...f, verifying: true, matched: false };
-    }
+      const cx = (box.x + box.w / 2) / Math.max(1, frameW);
+      const cy = (box.y + box.h / 2) / Math.max(1, frameH);
+      const track = assignTrackForFace(cx, cy);
 
-    // Mark attendance only when 2-of-3 consensus confirms a student and liveness is verified
-    let newlyMarked = [];
-    if (
-      consensusKey &&
-      consensusKey !== "unknown" &&
-      displayFace.matched &&
-      !displayFace.target_mismatch
-    ) {
-      const confirmedRoll = String(
-        displayFace.roll_no || displayFace.roll_number || ""
-      ).toUpperCase();
-      const locallyMarked = getTodayLocalAttendance().some(
-        (r) =>
-          String(r.roll_no || r.roll_number || "").toUpperCase() === confirmedRoll &&
-          String(r.status || "").toLowerCase() === "present"
-      );
-      if (locallyMarked) {
-        displayFace.already_marked = true;
+      const matchRes = matchEmbedding128D(ext.descriptor, bank, targetRoll);
+      const candidateKey =
+        matchRes.matched && !matchRes.target_mismatch
+          ? String(matchRes.roll_no).toUpperCase()
+          : matchRes.ambiguous
+            ? "ambiguous"
+            : "unknown";
+
+      track.history.push({ key: candidateKey, result: { ...matchRes, box } });
+      if (track.history.length > 4) {
+        track.history = track.history.slice(-4);
       }
 
-      if (
-        (livenessState.verified || window.livenessVerified) &&
-        displayFace.student_id &&
-        !displayFace.already_marked
-      ) {
-        try {
-          const markRes = await apiFetch("/api/attendance/mark", {
-            method: "POST",
-            body: JSON.stringify({
-              student_id: displayFace.student_id,
-              roll_no: confirmedRoll,
-              confidence: displayFace.confidence,
-              status: "Present",
-            }),
-          });
-          if (markRes?.record) {
-            markRes.record.distance = displayFace.distance;
-            newlyMarked = [markRes.record];
-            displayFace.marked_now = true;
-            displayFace.already_marked = true;
-            lastConfirmedFace = displayFace;
-            if (markRes.summary) res.summary = markRes.summary;
-          }
-        } catch (markErr) {
-          if (String(markErr.message || "").toLowerCase().includes("already")) {
-            displayFace.already_marked = true;
-            lastConfirmedFace = displayFace;
-          }
+      // Require 3 out of last 4 frames to agree on the same identity
+      const counts = new Map();
+      track.history.forEach((entry) => {
+        counts.set(entry.key, (counts.get(entry.key) || 0) + 1);
+      });
+
+      let consensusKey = null;
+      for (const [key, count] of counts.entries()) {
+        if (count >= 3) {
+          consensusKey = key;
+          break;
         }
       }
+
+      let displayFace;
+      if (consensusKey && consensusKey !== "unknown" && consensusKey !== "ambiguous") {
+        const latestMatch =
+          [...track.history].reverse().find((e) => e.key === consensusKey)?.result || matchRes;
+        displayFace = { ...latestMatch, box };
+        track.lastConfirmed = displayFace;
+      } else if (consensusKey === "unknown") {
+        track.lastConfirmed = null;
+        displayFace = { ...matchRes, box, verifying: false, ambiguous: false, matched: false };
+      } else {
+        displayFace = {
+          ...matchRes,
+          box,
+          verifying: true,
+          matched: false,
+        };
+      }
+
+      if (i === 0) {
+        currentMatchedStudent = displayFace.matched
+          ? {
+              roll_no: displayFace.roll_no,
+              name: displayFace.name,
+              confidence: displayFace.confidence,
+              distance: displayFace.distance,
+            }
+          : null;
+      }
+
+      if (displayFace.matched && !displayFace.target_mismatch) {
+        const confirmedRoll = String(displayFace.roll_no).toUpperCase();
+        const locallyMarked = todayLocal.some(
+          (r) =>
+            String(r.roll_no || r.roll_number || "").toUpperCase() === confirmedRoll &&
+            String(r.status || "").toLowerCase() === "present"
+        );
+        if (locallyMarked) {
+          displayFace.already_marked = true;
+        }
+
+        if ((livenessState.verified || window.livenessVerified) && !displayFace.already_marked) {
+          try {
+            const markRes = await apiFetch("/api/attendance/mark", {
+              method: "POST",
+              body: JSON.stringify({
+                ...(displayFace.student_id ? { student_id: displayFace.student_id } : {}),
+                roll_no: confirmedRoll,
+                confidence: displayFace.confidence,
+                status: "Present",
+              }),
+            });
+            if (markRes?.record) {
+              markRes.record.distance = displayFace.distance;
+              newlyMarked.push(markRes.record);
+              displayFace.marked_now = true;
+              displayFace.already_marked = true;
+              if (markRes.summary) renderReviewSummary(markRes.summary);
+            }
+          } catch (markErr) {
+            if (String(markErr.message || "").toLowerCase().includes("already")) {
+              displayFace.already_marked = true;
+            }
+          }
+        }
+
+        if (
+          displayFace.already_marked &&
+          !displayFace.marked_now &&
+          !seenAlreadyMarked.has(confirmedRoll)
+        ) {
+          seenAlreadyMarked.add(confirmedRoll);
+          appendSessionLog(
+            `${displayFace.name} (${confirmedRoll}) already marked today · d1 = ${displayFace.d1.toFixed(2)}`,
+            "dup"
+          );
+        }
+      }
+
+      displayFaces.push(displayFace);
     }
 
-    drawAttendanceOverlays([displayFace], res.frame_width, res.frame_height);
+    // Drop tracks for faces that left the frame
+    multiFaceTracks = multiFaceTracks.filter((tr) => tr._matchedThisTick);
 
-    const coords = (displayFace.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
-    pcaTelemetryEl.textContent = displayFace.verifying
-      ? `Verifying… d=${displayFace.distance} / ${displayFace.threshold}`
-      : displayFace.matched
-        ? `${displayFace.name} (${displayFace.roll_no}) · d=${displayFace.distance} / ${displayFace.threshold} · Conf: ${displayFace.confidence}%`
-        : `Unknown · w=[${coords}, …] · d=${displayFace.distance} > ${displayFace.threshold}`;
+    drawAttendanceOverlays(displayFaces, frameW, frameH);
+
+    const primaryDisplay = displayFaces[0];
+    if (primaryDisplay) {
+      const d1Str = primaryDisplay.d1 !== undefined ? primaryDisplay.d1.toFixed(2) : "—";
+      const d2Str =
+        primaryDisplay.d2 !== null && primaryDisplay.d2 !== undefined
+          ? primaryDisplay.d2.toFixed(2)
+          : "—";
+      const cosStr = primaryDisplay.cos !== undefined ? primaryDisplay.cos.toFixed(2) : "—";
+      const labelName = primaryDisplay.matched
+        ? primaryDisplay.name
+        : primaryDisplay.verifying
+          ? "Verifying"
+          : "Unknown";
+      pcaTelemetryEl.textContent = `${labelName} · d1=${d1Str} | d2=${d2Str} | cos=${cosStr} | ${bank.length} students loaded`;
+    }
 
     if (newlyMarked.length > 0) {
       upsertLocalAttendanceRecords(newlyMarked, true);
       newlyMarked.forEach((rec) => {
         const roll = rec.roll_no || rec.roll_number || "";
-        const distVal = rec.distance ?? displayFace.distance ?? res.distance;
+        const distVal = rec.distance;
         const distSuffix =
           distVal !== undefined && distVal !== null ? ` · d = ${Number(distVal).toFixed(2)}` : "";
         showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`);
@@ -2264,25 +2853,7 @@ async function runAttendanceTick() {
         speakAttendanceConfirmation(rec.name);
         window.frsCloud?.saveAttendanceToCloud?.(rec);
       });
-      if (res.summary) renderReviewSummary(res.summary);
       renderTodayAttendanceList(getTodayLocalAttendance());
-    } else if (
-      consensusKey &&
-      consensusKey !== "unknown" &&
-      displayFace.matched &&
-      displayFace.already_marked &&
-      !displayFace.marked_now &&
-      !seenAlreadyMarked.has(displayFace.roll_no)
-    ) {
-      seenAlreadyMarked.add(displayFace.roll_no);
-      const distSuffix =
-        displayFace.distance !== undefined && displayFace.distance !== null
-          ? ` · d = ${Number(displayFace.distance).toFixed(2)}`
-          : "";
-      appendSessionLog(
-        `${displayFace.name} (${displayFace.roll_no}) already marked today · ${Number(displayFace.confidence || 0).toFixed(1)}%${distSuffix}`,
-        "dup"
-      );
     }
   } catch (err) {
     if (seq === recognitionSeq) {
@@ -2323,25 +2894,21 @@ async function startAttendanceSession() {
     placeholderEl.classList.add("hidden");
     setAttendanceCameraBadge("active", "Camera Active");
 
-    // Sync cloud dataset & /tmp PCA model after/alongside camera startup
-    const existingBundle = loadSyncBundle();
-    if (!existingBundle?.dataset || Object.keys(existingBundle.dataset).length === 0) {
+    // Sync cloud dataset/embeddings & ensure 128-D face engine is ready alongside camera startup
+    await window.frsFaceEngine?.ensureLoaded?.({
+      onStatus: ({ label }) => {
+        if (pcaTelemetryEl) pcaTelemetryEl.textContent = label;
+      },
+    });
+    const existingEmbeddings = loadLocalEmbeddingsMap();
+    if (!existingEmbeddings || Object.keys(existingEmbeddings).length === 0) {
       await window.frsCloud?.loadAllFromCloud?.();
     }
-    await window.syncModelToBackendIfNeeded?.();
-
     const mode = livenessModeSelect?.value || "instant";
     const session = await apiFetch("/api/attendance/session/start", {
       method: "POST",
       body: JSON.stringify({ liveness_mode: mode }),
     });
-    if (!session.model_trained) {
-      await window.frsCloud?.loadAllFromCloud?.();
-      const synced = await window.syncModelToBackendIfNeeded?.();
-      if (!synced) {
-        showToast("No trained Eigenfaces model yet. Enroll at least one student first.", "error");
-      }
-    }
 
     attendanceSessionToken = session.session_token;
     seenAlreadyMarked.clear();
@@ -2385,6 +2952,7 @@ function stopAttendanceCamera() {
   recognitionSeq += 1;
   currentMatchedStudent = null;
   recognitionHistory = [];
+  multiFaceTracks = [];
   lastConfirmedFace = null;
   lastFaceCenterX = null;
   clearAttendanceOverlay();
@@ -3632,13 +4200,16 @@ function exportDatasetBackup() {
     bundle.dataset && typeof bundle.dataset === "object" && !Array.isArray(bundle.dataset)
       ? bundle.dataset
       : {};
+  const embeddings = loadLocalEmbeddingsMap();
   const attendance = loadLocalAttendanceRecords();
 
   const payload = {
-    version: 1,
+    version: 2,
     exported_at: new Date().toISOString(),
     students,
     dataset,
+    descriptors: embeddings,
+    embeddings,
     attendance,
     model_b64: bundle.model_b64 || null,
   };
@@ -3700,15 +4271,39 @@ async function importDatasetBackup(file) {
       throw new Error(validationError);
     }
 
+    const rawEmbeddings = parsed.descriptors || parsed.embeddings || {};
+    const embeddings =
+      rawEmbeddings && typeof rawEmbeddings === "object" && !Array.isArray(rawEmbeddings)
+        ? rawEmbeddings
+        : {};
+
     saveLocalAttendanceRecords(parsed.attendance);
     saveSyncBundle({
       students: parsed.students,
       dataset: parsed.dataset,
+      embeddings,
       attendance: parsed.attendance,
       model_b64: null,
     });
 
     await window.syncModelToBackendIfNeeded?.();
+
+    // Sync restored 128-D embeddings to Firestore if signed in
+    if (window.frsCloud?.saveStudentEmbeddingsToCloud) {
+      await Promise.all(
+        Object.entries(embeddings).map(([roll, descriptors]) => {
+          const st = parsed.students.find(
+            (item) => String(item.roll_no || "").toUpperCase() === String(roll).toUpperCase()
+          );
+          return window.frsCloud.saveStudentEmbeddingsToCloud({
+            roll_no: roll,
+            name: st?.name || "",
+            section: st?.section || "",
+            descriptors,
+          });
+        })
+      );
+    }
 
     const msg = `Backup restored (${parsed.students.length} student${parsed.students.length === 1 ? "" : "s"}, ${parsed.attendance.length} attendance record${parsed.attendance.length === 1 ? "" : "s"}) and PCA model retrained.`;
     try {

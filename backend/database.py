@@ -503,7 +503,7 @@ def restore_attendance_records(records: list[dict[str, Any]]) -> int:
         for rec in records:
             if not isinstance(rec, dict):
                 continue
-            roll_upper = str(rec.get("roll_no", "")).strip().upper()
+            roll_upper = str(rec.get("roll_no") or rec.get("roll_number") or "").strip().upper()
             student_id = roll_to_id.get(roll_upper)
             if student_id is None:
                 continue
