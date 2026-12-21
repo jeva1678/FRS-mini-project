@@ -84,6 +84,13 @@ def ensure_database_initialized():
         init_db()
 
 
+@app.after_request
+def add_camera_permissions_policy(response):
+    """Explicitly allow camera access for same-origin pages."""
+    response.headers.setdefault("Permissions-Policy", "camera=(self)")
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Static Assets (CSS / JS only)
 # ---------------------------------------------------------------------------

@@ -1000,17 +1000,122 @@ function stopHaarDetectionLoop() {
   }
 }
 
-async function startEnrollCamera() {
-  if (enrollCameraStream) return true;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast("Camera API is not supported in this browser.", "error");
-    return false;
+async function requestMobileCameraStream() {
+  if (!window.isSecureContext) {
+    const secErr = new Error("Camera access requires a secure HTTPS context.");
+    secErr.name = "SecurityError";
+    throw secErr;
   }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const supErr = new Error("Camera API (getUserMedia) is not supported in this browser.");
+    supErr.name = "NotSupportedError";
+    throw supErr;
+  }
+
   try {
-    enrollCameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+    return await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" },
       audio: false,
     });
+  } catch (err) {
+    if (err?.name === "OverconstrainedError" || err?.name === "NotFoundError") {
+      return await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false,
+      });
+    }
+    throw err;
+  }
+}
+
+function formatCameraErrorInfo(err) {
+  const errName = err?.name || "Error";
+  const errMsg = err?.message || "Unknown camera error";
+  const debugText = `${errName}: ${errMsg}`;
+
+  if (!window.isSecureContext) {
+    return {
+      badgeText: "HTTPS Required",
+      headline: "Camera requires a secure HTTPS connection.",
+      hint: "Confirm the page is opened over https:// and retry.",
+      debugText,
+      toastText: `Camera blocked: open this page over https:// (${debugText})`,
+    };
+  }
+  if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+    return {
+      badgeText: "Permission Blocked",
+      headline: "Camera permission is blocked.",
+      hint: "Tap the icon left of the URL bar → Permissions → Camera → Allow, then retry.",
+      debugText,
+      toastText: "Camera permission blocked. Tap the icon left of the URL bar → Permissions → Camera → Allow, then retry.",
+    };
+  }
+  if (errName === "NotReadableError" || errName === "TrackStartError") {
+    return {
+      badgeText: "Camera Busy",
+      headline: "Camera is busy in another app or tab.",
+      hint: "Close any other app or tab using the camera, then retry.",
+      debugText,
+      toastText: `Camera is busy in another app/tab (${debugText})`,
+    };
+  }
+  if (errName === "OverconstrainedError" || errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+    return {
+      badgeText: "No Camera Found",
+      headline: "No compatible camera found for those constraints.",
+      hint: "Ensure a working camera is available on this device and retry.",
+      debugText,
+      toastText: `No compatible camera found (${debugText})`,
+    };
+  }
+  return {
+    badgeText: "Camera Unavailable",
+    headline: "Unable to start camera.",
+    hint: "Check browser camera permissions and try again.",
+    debugText,
+    toastText: `Camera error (${debugText})`,
+  };
+}
+
+function renderCameraPlaceholderError(placeholderElTarget, info) {
+  if (!placeholderElTarget) return;
+  let errorBox = placeholderElTarget.querySelector("[data-camera-error-box]");
+  if (!errorBox) {
+    errorBox = document.createElement("div");
+    errorBox.setAttribute("data-camera-error-box", "true");
+    errorBox.className = "mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-left";
+    placeholderElTarget.appendChild(errorBox);
+  }
+  errorBox.innerHTML = "";
+  const titleEl = document.createElement("p");
+  titleEl.className = "text-xs font-semibold text-rose-300";
+  titleEl.textContent = info.headline;
+
+  const hintEl = document.createElement("p");
+  hintEl.className = "mt-0.5 text-[11px] text-slate-200";
+  hintEl.textContent = info.hint;
+
+  const debugEl = document.createElement("p");
+  debugEl.className = "mt-1 font-mono text-[10px] text-slate-400 break-all";
+  debugEl.textContent = info.debugText;
+
+  errorBox.append(titleEl, hintEl, debugEl);
+}
+
+function clearCameraPlaceholderError(placeholderElTarget) {
+  placeholderElTarget?.querySelector("[data-camera-error-box]")?.remove();
+}
+
+async function startEnrollCamera() {
+  if (enrollCameraStream) return true;
+  clearCameraPlaceholderError(enrollPlaceholder);
+  try {
+    // Call getUserMedia immediately inside the tap handler to preserve mobile user-gesture activation
+    enrollCameraStream = await requestMobileCameraStream();
+    enrollVideo.playsInline = true;
+    enrollVideo.muted = true;
+    enrollVideo.autoplay = true;
     enrollVideo.srcObject = enrollCameraStream;
     await enrollVideo.play().catch(() => {});
     enrollVideo.classList.remove("hidden");
@@ -1022,9 +1127,10 @@ async function startEnrollCamera() {
     startHaarDetectionLoop();
     return true;
   } catch (err) {
-    const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
-    setHaarBadge("error", denied ? "Permission Denied" : "Camera Unavailable");
-    showToast(`Camera access denied: ${err.message}`, "error");
+    const info = formatCameraErrorInfo(err);
+    setHaarBadge("error", info.badgeText);
+    renderCameraPlaceholderError(enrollPlaceholder, info);
+    showToast(info.toastText, "error");
     return false;
   }
 }
@@ -2189,24 +2295,35 @@ async function runAttendanceTick() {
 
 async function startAttendanceSession() {
   if (attendanceCameraStream) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast("Camera API is not supported in this browser.", "error");
-    return;
-  }
 
   if (attendanceScanMode === "single" && !(attendanceTargetSelectEl?.value || "").trim()) {
     showToast("Please select a student from the dropdown first.", "error");
     return;
   }
 
+  clearCameraPlaceholderError(placeholderEl);
   const sessionSpinner = document.getElementById("start-session-spinner");
   const sessionLabel = document.getElementById("start-session-label");
   if (startSessionBtn) startSessionBtn.disabled = true;
   sessionSpinner?.classList.remove("hidden");
   if (sessionLabel) sessionLabel.textContent = "Starting…";
 
+  let cameraAcquired = false;
   try {
-    // Guarantee Firestore dataset is pulled and /tmp PCA model is trained before starting camera
+    // Call getUserMedia immediately on tap before any cloud/backend awaits so mobile browsers show the prompt
+    attendanceCameraStream = await requestMobileCameraStream();
+    cameraAcquired = true;
+    videoEl.playsInline = true;
+    videoEl.muted = true;
+    videoEl.autoplay = true;
+    videoEl.srcObject = attendanceCameraStream;
+    await videoEl.play().catch(() => {});
+    videoEl.classList.remove("hidden");
+    attendanceOverlay.classList.remove("hidden");
+    placeholderEl.classList.add("hidden");
+    setAttendanceCameraBadge("active", "Camera Active");
+
+    // Sync cloud dataset & /tmp PCA model after/alongside camera startup
     const existingBundle = loadSyncBundle();
     if (!existingBundle?.dataset || Object.keys(existingBundle.dataset).length === 0) {
       await window.frsCloud?.loadAllFromCloud?.();
@@ -2226,17 +2343,6 @@ async function startAttendanceSession() {
       }
     }
 
-    attendanceCameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-      audio: false,
-    });
-    videoEl.srcObject = attendanceCameraStream;
-    await videoEl.play().catch(() => {});
-    videoEl.classList.remove("hidden");
-    attendanceOverlay.classList.remove("hidden");
-    placeholderEl.classList.add("hidden");
-    setAttendanceCameraBadge("active", "Camera Active");
-
     attendanceSessionToken = session.session_token;
     seenAlreadyMarked.clear();
     startSessionBtn.disabled = true;
@@ -2251,12 +2357,16 @@ async function startAttendanceSession() {
     runAttendanceTick();
     attendanceLoopTimer = setInterval(runAttendanceTick, 280);
   } catch (err) {
-    const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
     stopAttendanceCamera();
-    if (denied) {
-      setAttendanceCameraBadge("error", "Permission Denied");
+    if (!cameraAcquired) {
+      const info = formatCameraErrorInfo(err);
+      setAttendanceCameraBadge("error", info.badgeText);
+      renderCameraPlaceholderError(placeholderEl, info);
+      showToast(info.toastText, "error");
+    } else {
+      setAttendanceCameraBadge("error", "Session Error");
+      showToast(`Could not start session: ${err?.message || "Unknown error"}`, "error");
     }
-    showToast(`Could not start session: ${err.message}`, "error");
   } finally {
     sessionSpinner?.classList.add("hidden");
     if (sessionLabel) sessionLabel.textContent = "Start Attendance Session";
