@@ -53,7 +53,7 @@
   const MIN_GAP = 20;
 
   // Pointer & cluster parameters
-  const WARP_RADIUS = 190;
+  const WARP_RADIUS = 210;
   const WARP_RADIUS_SQ = WARP_RADIUS * WARP_RADIUS;
   const CLOSE_RADIUS = 95;
   const LINK_DIST = 110;
@@ -98,6 +98,8 @@
   let cVY = new Float32Array(0);
   let cEnergy = new Float32Array(0);
   let cClose = new Float32Array(0);
+  let cDirX = new Float32Array(0);
+  let cDirY = new Float32Array(0);
 
   // Expanding tap/click ripple waves
   const ripples = [];
@@ -190,6 +192,9 @@
     cVY = new Float32Array(cCount);
     cEnergy = new Float32Array(cCount);
     cClose = new Float32Array(cCount);
+    cDirX = new Float32Array(cCount);
+    cDirY = new Float32Array(cCount);
+    cDirX.fill(1);
   }
 
   function startLoop() {
@@ -346,6 +351,11 @@
           tEnergy = Math.pow(falloff, 0.68);
           tClose = dist < CLOSE_RADIUS ? Math.pow(1 - dist / CLOSE_RADIUS, 1.35) : 0;
 
+          if (dist > 0.5) {
+            cDirX[i] = -dx / dist;
+            cDirY[i] = -dy / dist;
+          }
+
           if (!prefersReducedMotion) {
             const z = WELL_DEPTH * falloff * tier;
             const perspScale = FOCAL_LENGTH / (FOCAL_LENGTH + z);
@@ -467,7 +477,7 @@
       }
     }
 
-    // 3. Active circles + concentric double-ring & center dot (< 95px)
+    // 3. Active circles with directional cursor rim gradient, inner sheen & double-ring (< 95px)
     for (let k = 0; k < activeIndices.length; k += 1) {
       const i = activeIndices[k];
       const x = cX[i];
@@ -477,10 +487,36 @@
       const tier = cDepthTier[i];
       const r = cRadius[i] * (1 + e * 0.16 * tier);
       const atten = heroAttenuation(x, y);
+      const dirX = cDirX[i];
+      const dirY = cDirY[i];
 
-      ctx.fillStyle = colorForEnergy(e, IDLE_FILL_ALPHA * atten, 0.15 * atten);
-      ctx.strokeStyle = colorForEnergy(e, cBaseStrokeAlpha[i] * atten, 0.88 * atten);
-      ctx.lineWidth = 1 + e * 1.05;
+      // Directional inner sheen shifted slightly toward the pointer side
+      const sheenX = x + dirX * r * 0.42;
+      const sheenY = y + dirY * r * 0.42;
+      const innerSheen = ctx.createRadialGradient(sheenX, sheenY, 0, x, y, r);
+      const frontFillAlpha = (IDLE_FILL_ALPHA + 0.13 * e) * atten;
+      const backFillAlpha = IDLE_FILL_ALPHA * atten;
+      innerSheen.addColorStop(0, `rgba(${INDIGO_R},${INDIGO_G},${INDIGO_B},${frontFillAlpha.toFixed(3)})`);
+      innerSheen.addColorStop(1, `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${backFillAlpha.toFixed(3)})`);
+
+      // Directional lit rim gradient: #1d4ed8 -> #4f46e5 facing pointer, slate-gray away
+      const rimGrad = ctx.createLinearGradient(
+        x + dirX * r,
+        y + dirY * r,
+        x - dirX * r,
+        y - dirY * r
+      );
+      const frontStrokeAlpha = (cBaseStrokeAlpha[i] + (0.92 - cBaseStrokeAlpha[i]) * e) * atten;
+      const midStrokeAlpha = (cBaseStrokeAlpha[i] + (0.62 - cBaseStrokeAlpha[i]) * e) * atten;
+      const backStrokeAlpha = 0.22 * atten;
+
+      rimGrad.addColorStop(0, `rgba(${MID_R},${MID_G},${MID_B},${frontStrokeAlpha.toFixed(3)})`);
+      rimGrad.addColorStop(0.45, `rgba(${INDIGO_R},${INDIGO_G},${INDIGO_B},${midStrokeAlpha.toFixed(3)})`);
+      rimGrad.addColorStop(1, `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${backStrokeAlpha.toFixed(3)})`);
+
+      ctx.fillStyle = innerSheen;
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 1.0 + e * 0.9; // 1.0px -> 1.9px near cursor
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
