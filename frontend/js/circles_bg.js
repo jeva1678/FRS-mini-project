@@ -51,8 +51,10 @@
   const CELL_SIZE = 96;
   const MIN_GAP = 22;
 
-  const WARP_RADIUS = 180;
+  const WARP_RADIUS = 185;
   const WARP_RADIUS_SQ = WARP_RADIUS * WARP_RADIUS;
+  const LINK_DIST = 115;
+  const LINK_DIST_SQ = LINK_DIST * LINK_DIST;
   const FOCAL_LENGTH = 360;
   const WELL_DEPTH = 130;
   const MAG_PULL = 0.24;
@@ -328,12 +330,23 @@
     return anyMoving;
   }
 
+  function heroAttenuation(x, y) {
+    if (!isLandingPage) return 1;
+    const dx = (x - width * 0.5) / Math.max(160, Math.min(340, width * 0.34));
+    const dy = (y - height * 0.52) / Math.max(120, Math.min(220, height * 0.24));
+    const r2 = dx * dx + dy * dy;
+    if (r2 >= 1.4) return 1;
+    const t = Math.max(0, Math.min(1, r2 / 1.4));
+    return 0.62 + 0.38 * t;
+  }
+
   function renderFrame() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     const activeIndices = [];
 
+    // 1. Calm resting circles (no lines at rest)
     ctx.fillStyle = `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${IDLE_FILL_ALPHA})`;
     ctx.strokeStyle = `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${IDLE_STROKE_ALPHA})`;
     ctx.lineWidth = 1.1;
@@ -356,6 +369,53 @@
     ctx.fill();
     ctx.stroke();
 
+    // 2. Active-only connecting lines between nearby active circles (< 115px)
+    if (isLandingPage && activeIndices.length >= 2) {
+      ctx.lineWidth = 0.8;
+      ctx.lineCap = "round";
+
+      for (let aIdx = 0; aIdx < activeIndices.length; aIdx += 1) {
+        const i = activeIndices[aIdx];
+        const ei = cEnergy[i];
+        if (ei <= 0.02) continue;
+        const xi = cX[i];
+        const yi = cY[i];
+
+        for (let bIdx = aIdx + 1; bIdx < activeIndices.length; bIdx += 1) {
+          const j = activeIndices[bIdx];
+          const ej = cEnergy[j];
+          if (ej <= 0.02) continue;
+          const xj = cX[j];
+          const yj = cY[j];
+
+          const dx = xj - xi;
+          const dy = yj - yi;
+          const distSq = dx * dx + dy * dy;
+          if (distSq >= LINK_DIST_SQ) continue;
+
+          const dist = Math.sqrt(distSq);
+          const distFactor = 1 - dist / LINK_DIST;
+          const energyFactor = (ei + ej) * 0.5;
+          const atten = heroAttenuation((xi + xj) * 0.5, (yi + yj) * 0.5);
+          const lineAlpha = Math.min(0.32, 0.31 * distFactor * energyFactor * atten);
+          if (lineAlpha <= 0.008) continue;
+
+          // Blend smoothly from #1d4ed8 (29,78,216) -> #4f46e5 (79,70,229)
+          const mixT = Math.min(1, energyFactor);
+          const lr = Math.round(29 + (79 - 29) * mixT);
+          const lg = Math.round(78 + (70 - 78) * mixT);
+          const lb = Math.round(216 + (229 - 216) * mixT);
+
+          ctx.strokeStyle = `rgba(${lr},${lg},${lb},${lineAlpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(xi, yi);
+          ctx.lineTo(xj, yj);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 3. Active highlighted circles
     for (let k = 0; k < activeIndices.length; k += 1) {
       const i = activeIndices[k];
       const x = cX[i];
@@ -363,17 +423,18 @@
       const e = cEnergy[i];
       const depth = cDepth[i];
       const r = cRadius[i] * (1 + depth * 0.24);
+      const atten = heroAttenuation(x, y);
 
       if (e > 0.25) {
         const glowStrength = (e - 0.25) / 0.75;
-        ctx.fillStyle = `rgba(29,78,216,${(0.08 * glowStrength).toFixed(3)})`;
+        ctx.fillStyle = `rgba(29,78,216,${(0.08 * glowStrength * atten).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(x, y, r * (1.28 + glowStrength * 0.16), 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.fillStyle = colorForEnergy(e, IDLE_FILL_ALPHA, 0.16);
-      ctx.strokeStyle = colorForEnergy(e, IDLE_STROKE_ALPHA, 0.88);
+      ctx.fillStyle = colorForEnergy(e, IDLE_FILL_ALPHA, 0.16 * atten);
+      ctx.strokeStyle = colorForEnergy(e, IDLE_STROKE_ALPHA, 0.88 * atten);
       ctx.lineWidth = 1.1 + e * 1.1;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
