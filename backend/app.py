@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session, url_for
+from flask import Flask, Response, jsonify, make_response, redirect, request, send_from_directory, session, url_for
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -133,11 +133,29 @@ def login_page():
     return send_from_directory(FRONTEND_DIR, "login.html")
 
 
+def _clear_session_cookie(response):
+    """Clear Flask session cookie with the exact attributes used during login."""
+    response.delete_cookie(
+        key=app.config.get("SESSION_COOKIE_NAME", "session"),
+        path=app.config.get("SESSION_COOKIE_PATH", "/"),
+        domain=app.config.get("SESSION_COOKIE_DOMAIN"),
+        secure=bool(app.config.get("SESSION_COOKIE_SECURE", False)),
+        httponly=bool(app.config.get("SESSION_COOKIE_HTTPONLY", True)),
+        samesite=app.config.get("SESSION_COOKIE_SAMESITE", "Lax"),
+    )
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
 @app.get("/logout")
 def logout_page():
     """Clear session and return to login page."""
-    session.clear()
-    return redirect(url_for("login_page"))
+    try:
+        session.clear()
+    except Exception:
+        pass
+    return _clear_session_cookie(redirect(url_for("login_page")))
 
 
 # ---------------------------------------------------------------------------
@@ -147,8 +165,12 @@ def logout_page():
 @app.get("/dashboard")
 @login_required_page
 def dashboard_page():
-    """Protected Teacher Dashboard with sidebar tabs."""
-    return send_from_directory(FRONTEND_DIR, "dashboard.html")
+    """Protected Teacher Dashboard with sidebar tabs (no-store to block Back-button bfcache flashes)."""
+    resp = make_response(send_from_directory(FRONTEND_DIR, "dashboard.html"))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
 
 
 @app.get("/dashboard.html")
@@ -284,9 +306,13 @@ def api_firebase_session():
 
 @app.post("/api/auth/logout")
 def api_logout():
-    """Log out the current teacher and clear their session cookie."""
-    session.clear()
-    return jsonify({"ok": True, "redirect": "/login"})
+    """Log out the current teacher and clear their session cookie cleanly."""
+    try:
+        session.clear()
+    except Exception:
+        pass
+    resp = jsonify({"ok": True, "redirect": "/login"})
+    return _clear_session_cookie(resp), 200
 
 
 @app.get("/api/auth/me")

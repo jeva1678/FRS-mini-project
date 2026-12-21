@@ -55,6 +55,19 @@ if (window.location.hash === "#register") {
   switchTab("register");
 }
 
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("logged_out") === "1") {
+    window.__frsJustLoggedOut = true;
+    params.delete("logged_out");
+    const qs = params.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash || ""}`;
+    try {
+      window.history.replaceState(null, "", cleanUrl);
+    } catch (_) {}
+  }
+})();
+
 // Show/hide password toggle
 document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
   btn.addEventListener("click", () => {

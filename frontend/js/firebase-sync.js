@@ -166,13 +166,16 @@ window.frsAuth = {
     };
   },
   async logout() {
-    await signOut(auth);
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin",
-      });
-    } catch (_) {}
+    const firebaseSignOutWithTimeout = Promise.race([
+      signOut(auth),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+    const backendLogout = fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+    });
+    await Promise.allSettled([firebaseSignOutWithTimeout, backendLogout]);
   },
   onAuthChange(callback) {
     return onAuthStateChanged(auth, callback);

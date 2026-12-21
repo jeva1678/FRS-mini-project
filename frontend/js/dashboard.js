@@ -63,7 +63,10 @@ let isEnrolling = false;
 let labSourceMatrix = null;
 let labGridCells = [];
 
+let isSigningOut = false;
+
 function showToast(message, type = "success") {
+  if (isSigningOut) return;
   const container = document.getElementById("toast-container");
   if (!container) return;
 
@@ -111,7 +114,9 @@ async function apiFetch(url, options = {}) {
   });
 
   if (response.status === 401) {
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    if (!isSigningOut) {
+      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    }
     throw new Error("Authentication required");
   }
   const data = await response.json().catch(() => ({}));
@@ -494,12 +499,14 @@ let cloudLoadedOnce = false;
 function initFirebaseRouteProtection() {
   whenFrsAuthReady().then((frsAuth) => {
     frsAuth.onAuthChange(async (user) => {
+      if (isSigningOut) return;
       if (!user) {
         window.location.replace("/login");
         return;
       }
 
       const accessStatus = await frsAuth.checkTeacherAccess(user.email);
+      if (isSigningOut) return;
       if (accessStatus !== "approved") {
         await frsAuth.logout();
         window.location.replace("/login");
@@ -508,10 +515,12 @@ function initFirebaseRouteProtection() {
 
       renderSidebarTeacherFromFirebase(user);
       await frsAuth.syncBackendSession(user);
+      if (isSigningOut) return;
 
       if (!cloudLoadedOnce) {
         cloudLoadedOnce = true;
         const cloudRes = await window.frsCloud?.loadAllFromCloud?.();
+        if (isSigningOut) return;
         if (cloudRes && (cloudRes.studentsCount > 0 || cloudRes.attendanceCount > 0)) {
           await loadStudents();
           renderTodayAttendanceList(getTodayLocalAttendance());
@@ -542,19 +551,123 @@ async function loadTeacherProfile() {
   }
 }
 
-document.getElementById("logout-btn")?.addEventListener("click", async () => {
-  stopEnrollCamera();
-  stopAttendanceCamera();
+function stopAllMediaStreamsSafely() {
   try {
-    const frsAuth = await whenFrsAuthReady();
-    await frsAuth.logout();
-  } catch (_) {
+    stopEnrollCamera();
+  } catch (_) {}
+  try {
+    stopAttendanceCamera();
+  } catch (_) {}
+  [document.getElementById("enroll-video"), document.getElementById("attendance-video")].forEach((vid) => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const stream = vid?.srcObject;
+      if (stream && typeof stream.getTracks === "function") {
+        stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch (_) {}
+        });
+      }
+      if (vid) vid.srcObject = null;
     } catch (_) {}
-  } finally {
-    window.location.href = "/login";
+  });
+}
+
+function clearAuthStorageKeys() {
+  const authKeyPattern = /(auth|session|token|teacher|login|firebase:authUser|frs_pending_toast)/i;
+  [window.localStorage, window.sessionStorage].forEach((store) => {
+    try {
+      if (!store) return;
+      const keys = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k && authKeyPattern.test(k)) {
+          keys.push(k);
+        }
+      }
+      keys.forEach((k) => store.removeItem(k));
+    } catch (_) {}
+  });
+}
+
+async function handleSignOut(event) {
+  event?.preventDefault?.();
+  if (isSigningOut) return;
+  isSigningOut = true;
+  window.__frsIsSigningOut = true;
+
+  const btn = event?.currentTarget || document.getElementById("logout-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Signing out...";
   }
+
+  // Clean shutdown of cameras, timers, speech, modals, drawer, and body/html classes
+  try {
+    isEnrolling = false;
+    isRecognizing = false;
+    if (enrollDetectTimer) {
+      clearInterval(enrollDetectTimer);
+      enrollDetectTimer = null;
+    }
+    if (attendanceLoopTimer) {
+      clearInterval(attendanceLoopTimer);
+      attendanceLoopTimer = null;
+    }
+    stopAllMediaStreamsSafely();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch (_) {}
+    try {
+      closeManageAccessModal();
+    } catch (_) {}
+    try {
+      closeSidebar();
+    } catch (_) {}
+    try {
+      document.querySelectorAll("[data-samples-drawer]").forEach((row) => row.classList.add("hidden"));
+      window.__expandedSampleRolls?.clear?.();
+    } catch (_) {}
+    [document.documentElement, document.body].forEach((el) => {
+      el?.classList?.remove("overflow-hidden", "backdrop-blur", "backdrop-blur-sm", "pointer-events-none");
+    });
+  } catch (_) {}
+
+  // Independent client/server logout steps (Promise.allSettled + 3s timeout on Firebase signOut)
+  const firebaseStep = (async () => {
+    try {
+      const frsAuth = await Promise.race([
+        whenFrsAuthReady(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      if (frsAuth?.logout) {
+        await frsAuth.logout();
+      }
+    } catch (_) {}
+  })();
+
+  const backendStep = fetch("/api/auth/logout", {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+  }).catch(() => {});
+
+  try {
+    await Promise.allSettled([firebaseStep, backendStep]);
+    clearAuthStorageKeys();
+  } finally {
+    window.location.replace("/login?logged_out=1");
+  }
+}
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted || isSigningOut || window.__frsIsSigningOut) {
+    window.location.replace("/login");
+  }
+});
+
+document.querySelectorAll('#logout-btn, [data-action="logout"], .logout-btn').forEach((btn) => {
+  btn.addEventListener("click", handleSignOut);
 });
 
 // ---------------------------------------------------------------------------
