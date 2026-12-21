@@ -490,33 +490,33 @@
       const dirX = cDirX[i];
       const dirY = cDirY[i];
 
-      // Directional inner sheen shifted slightly toward the pointer side
+      // Directional inner sheen in rich deep blue (#1d4ed8 -> #1e3a8a)
       const sheenX = x + dirX * r * 0.42;
       const sheenY = y + dirY * r * 0.42;
       const innerSheen = ctx.createRadialGradient(sheenX, sheenY, 0, x, y, r);
-      const frontFillAlpha = (IDLE_FILL_ALPHA + 0.13 * e) * atten;
-      const backFillAlpha = IDLE_FILL_ALPHA * atten;
-      innerSheen.addColorStop(0, `rgba(${INDIGO_R},${INDIGO_G},${INDIGO_B},${frontFillAlpha.toFixed(3)})`);
-      innerSheen.addColorStop(1, `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${backFillAlpha.toFixed(3)})`);
+      const frontFillAlpha = (IDLE_FILL_ALPHA + 0.20 * e) * atten;
+      const backFillAlpha = (IDLE_FILL_ALPHA + 0.08 * e) * atten;
+      innerSheen.addColorStop(0, `rgba(${MID_R},${MID_G},${MID_B},${frontFillAlpha.toFixed(3)})`);
+      innerSheen.addColorStop(1, `rgba(30,58,138,${backFillAlpha.toFixed(3)})`);
 
-      // Directional lit rim gradient: #1d4ed8 -> #4f46e5 facing pointer, slate-gray away
+      // Directional lit rim gradient: strong deep blue (#1e3a8a / #1d4ed8) -> #4f46e5
       const rimGrad = ctx.createLinearGradient(
         x + dirX * r,
         y + dirY * r,
         x - dirX * r,
         y - dirY * r
       );
-      const frontStrokeAlpha = (cBaseStrokeAlpha[i] + (0.92 - cBaseStrokeAlpha[i]) * e) * atten;
-      const midStrokeAlpha = (cBaseStrokeAlpha[i] + (0.62 - cBaseStrokeAlpha[i]) * e) * atten;
-      const backStrokeAlpha = 0.22 * atten;
+      const frontStrokeAlpha = (cBaseStrokeAlpha[i] + (0.96 - cBaseStrokeAlpha[i]) * e) * atten;
+      const midStrokeAlpha = (cBaseStrokeAlpha[i] + (0.78 - cBaseStrokeAlpha[i]) * e) * atten;
+      const backStrokeAlpha = (0.22 + 0.48 * e) * atten;
 
-      rimGrad.addColorStop(0, `rgba(${MID_R},${MID_G},${MID_B},${frontStrokeAlpha.toFixed(3)})`);
-      rimGrad.addColorStop(0.45, `rgba(${INDIGO_R},${INDIGO_G},${INDIGO_B},${midStrokeAlpha.toFixed(3)})`);
-      rimGrad.addColorStop(1, `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${backStrokeAlpha.toFixed(3)})`);
+      rimGrad.addColorStop(0, `rgba(30,58,138,${frontStrokeAlpha.toFixed(3)})`);
+      rimGrad.addColorStop(0.5, `rgba(${MID_R},${MID_G},${MID_B},${midStrokeAlpha.toFixed(3)})`);
+      rimGrad.addColorStop(1, `rgba(${INDIGO_R},${INDIGO_G},${INDIGO_B},${backStrokeAlpha.toFixed(3)})`);
 
       ctx.fillStyle = innerSheen;
       ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 1.0 + e * 0.9; // 1.0px -> 1.9px near cursor
+      ctx.lineWidth = 1.0 + e * 1.15;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
