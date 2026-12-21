@@ -120,12 +120,29 @@ function closeSidebar() {
   backdrop?.classList.add("hidden");
 }
 
-document.getElementById("open-sidebar-btn")?.addEventListener("click", () => {
-  sidebar?.classList.remove("-translate-x-full");
-  backdrop?.classList.remove("hidden");
-});
+function toggleSidebar() {
+  const isClosed = sidebar?.classList.contains("-translate-x-full");
+  if (isClosed) {
+    sidebar?.classList.remove("-translate-x-full");
+    backdrop?.classList.remove("hidden");
+  } else {
+    closeSidebar();
+  }
+}
+
+document.getElementById("open-sidebar-btn")?.addEventListener("click", toggleSidebar);
 document.getElementById("close-sidebar-btn")?.addEventListener("click", closeSidebar);
 backdrop?.addEventListener("click", closeSidebar);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeSidebar();
+  }
+});
+window.addEventListener("resize", () => {
+  if (window.innerWidth >= 768) {
+    backdrop?.classList.add("hidden");
+  }
+});
 
 const SYNC_STORAGE_KEY = "frs_sync_bundle_v1";
 const ATTENDANCE_STORAGE_KEY = "frs_attendance_records";
@@ -3355,6 +3372,7 @@ document.getElementById("backup-import-input")?.addEventListener("change", (even
 // ---------------------------------------------------------------------------
 
 document.addEventListener("DOMContentLoaded", () => {
+  closeSidebar();
   initFirebaseRouteProtection();
   initFilmstrip();
   renderVoiceToggle();
