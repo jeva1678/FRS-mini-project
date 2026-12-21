@@ -159,8 +159,21 @@ a:hover > .frs-logo-wrap {
   color: #94a3b8 !important;
 }
 
-/* Subtle custom scrollbar for the Dashboard sidebar */
+/* Dynamic viewport height with 100vh fallback for mobile browser toolbars */
+.dashboard-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Subtle custom scrollbar & touch scrolling for the Dashboard sidebar */
 .sidebar-scroll {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
 }

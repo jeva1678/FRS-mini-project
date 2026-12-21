@@ -18,17 +18,17 @@
 <body class="min-h-screen bg-[#f8fafc] text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
   <canvas id="bg-circles" data-interactive="false"></canvas>
 
-  <div class="dashboard-shell relative flex h-screen overflow-hidden">
+  <div class="dashboard-shell relative flex h-[100vh] h-[100dvh] overflow-hidden">
     <!-- Mobile sidebar backdrop (z-30, strictly below sidebar z-40) -->
     <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-slate-900/50 backdrop-blur-sm md:hidden"></div>
 
     <!-- Deep Navy/Indigo Sidebar (z-40, collapsed by default on < 768px) -->
     <aside
       id="sidebar"
-      class="sidebar-scroll fixed inset-y-0 left-0 z-40 flex h-screen w-72 -translate-x-full flex-col overflow-y-auto border-r border-slate-800 bg-slate-900 text-slate-100 shadow-xl transition-transform duration-200 md:sticky md:top-0 md:translate-x-0"
+      class="sidebar-scroll fixed top-0 bottom-0 left-0 z-40 flex h-[100dvh] max-h-[100dvh] min-h-0 w-72 -translate-x-full flex-col overflow-y-auto overscroll-contain border-r border-slate-800 bg-slate-900 text-slate-100 shadow-xl transition-transform duration-200 md:sticky md:top-0 md:translate-x-0"
     >
       <!-- Brand -->
-      <div class="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-5 py-4">
+      <div class="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-2.5 md:px-5 md:py-3.5">
         <a href="/" class="flex items-center gap-3">
           <div class="frs-logo-wrap flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 shadow-lg shadow-indigo-500/25">
             <img
@@ -61,15 +61,15 @@
       </div>
 
       <!-- Navigation Tabs (4 required tabs) -->
-      <nav class="flex-1 space-y-1 px-4 py-4" aria-label="Dashboard sections">
-        <p class="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <nav class="flex-none space-y-0.5 px-3.5 py-2.5 md:flex-1 md:space-y-1 md:px-4 md:py-3.5" aria-label="Dashboard sections">
+        <p class="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 md:mb-2">
           Workspace
         </p>
 
         <button
           type="button"
           data-tab="enroll"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
         >
           <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
@@ -80,7 +80,7 @@
         <button
           type="button"
           data-tab="attendance"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
         >
           <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
@@ -92,7 +92,7 @@
         <button
           type="button"
           data-tab="review"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
         >
           <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
@@ -103,7 +103,7 @@
         <button
           type="button"
           data-tab="math-lab"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
         >
           <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
@@ -113,11 +113,11 @@
       </nav>
 
       <!-- Teacher Profile, Backup & Restore, Logout -->
-      <div class="shrink-0 space-y-2 border-t border-slate-800/80 p-3">
-        <div class="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+      <div class="mt-3 shrink-0 space-y-1.5 border-t border-slate-800/80 p-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:mt-auto md:space-y-2 md:p-3">
+        <div class="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 p-2 md:p-2.5">
           <div
             id="teacher-avatar"
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600/30 font-mono-math text-xs font-bold text-indigo-300 ring-1 ring-indigo-500/40"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600/30 font-mono-math text-xs font-bold text-indigo-300 ring-1 ring-indigo-500/40 md:h-9 md:w-9"
           >
             T
           </div>
@@ -142,8 +142,8 @@
         </div>
 
         <!-- Backup & Restore Dataset -->
-        <div class="rounded-xl border border-slate-800/90 bg-slate-900/60 p-2">
-          <p class="mb-1.5 px-1 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <div class="rounded-xl border border-slate-800/90 bg-slate-900/60 p-1.5 md:p-2">
+          <p class="mb-1 px-1 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-400 md:mb-1.5">
             Backup &amp; Restore Dataset
           </p>
           <div class="grid grid-cols-2 gap-1.5">
