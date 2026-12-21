@@ -206,13 +206,26 @@ class EigenfaceEngine:
             raise ValueError("Could not decode image bytes with Pillow.") from exc
 
     def _normalize_pil_to_vector(self, gray_img):
-        """Resize to 100x100, apply histogram equalization + zero-mean/unit-variance lighting normalization."""
+        """Crop inner face (~82% W x 80% H), resize to 100x100, mild contrast norm, and standardize."""
         import numpy as np
         from PIL import Image, ImageOps
 
+        w, h = gray_img.size
+        if w >= 30 and h >= 30:
+            left = int(round(w * 0.09))
+            right = int(round(w * 0.91))
+            top = int(round(h * 0.08))
+            bottom = int(round(h * 0.88))
+            if right - left >= 20 and bottom - top >= 20:
+                gray_img = gray_img.crop((left, top, right, bottom))
+
         resized = gray_img.resize(self.image_size, Image.Resampling.LANCZOS)
         equalized = ImageOps.equalize(resized)
-        mat = np.asarray(equalized, dtype=np.float64)
+
+        # Mild local contrast normalization: blend 60% equalized + 40% original resized
+        mat_raw = np.asarray(resized, dtype=np.float64)
+        mat_eq = np.asarray(equalized, dtype=np.float64)
+        mat = 0.60 * mat_eq + 0.40 * mat_raw
 
         mean_val = float(mat.mean())
         std_val = float(mat.std())
@@ -448,6 +461,19 @@ class EigenfaceEngine:
         explained_variance = float(np.sum(selected_eigvals) / total_variance)
         calibrated_threshold = self._calibrate_threshold(projections, labels)
 
+        # Fit regularized Fisherfaces (LDA) on top of PCA projections when 2+ students exist
+        lda_model = None
+        unique_classes = sorted(set(labels))
+        if len(unique_classes) >= 2 and n_samples > len(unique_classes):
+            try:
+                from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+
+                lda = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
+                lda.fit(projections, labels)
+                lda_model = lda
+            except Exception:
+                lda_model = None
+
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         payload = {
             "method": "Covariance Matrix PCA (Turk & Pentland Eigenfaces)",
@@ -457,6 +483,7 @@ class EigenfaceEngine:
             "total_variance": total_variance,
             "projections": projections,
             "labels": labels,
+            "lda": lda_model,
             "image_size": self.image_size,
             "n_components": k_actual,
             "n_students": len(student_labels),
@@ -787,6 +814,9 @@ class EigenfaceEngine:
             }
 
         student_scores: list[tuple[str, float]] = []
+        cosine_scores: list[tuple[str, float]] = []
+        proj_norm = float(np.linalg.norm(projection))
+
         for lbl, idxs in label_to_indices.items():
             class_projs = train_projections[idxs]
             centroid = np.mean(class_projs, axis=0)
@@ -797,9 +827,19 @@ class EigenfaceEngine:
             combined_dist = 0.55 * d_centroid + 0.45 * top3_mean
             student_scores.append((lbl, combined_dist))
 
+            cent_norm = float(np.linalg.norm(centroid))
+            denom = proj_norm * cent_norm
+            cos_sim = float(np.dot(projection, centroid) / denom) if denom > 1e-8 else 0.0
+            cosine_scores.append((lbl, cos_sim))
+
         student_scores.sort(key=lambda item: item[1])
         best_label, d1 = student_scores[0]
         d2 = student_scores[1][1] if len(student_scores) >= 2 else None
+
+        cosine_scores.sort(key=lambda item: item[1], reverse=True)
+        cos_best_label, best_cos_sim = cosine_scores[0]
+        best_label_cos_sim = next((sim for lbl, sim in cosine_scores if lbl == best_label), best_cos_sim)
+        cosine_agrees = (cos_best_label == best_label) and (best_label_cos_sim > 0.25)
 
         confidence = round(
             max(0.0, min(99.9, 100.0 * math.exp(-0.5 * ((d1 / threshold) ** 2))))
@@ -809,7 +849,38 @@ class EigenfaceEngine:
         )
         separation_ratio = (d1 / d2) if (d2 is not None and d2 > 1e-8) else 0.0
         margin_ok = (d2 is None) or (separation_ratio <= 0.94)
-        matched = bool(d1 < threshold and margin_ok)
+
+        lda_model = model.get("lda")
+        lda_agrees = True
+        matched_by = "PCA"
+        if lda_model is not None and len(student_scores) >= 2:
+            try:
+                probs = lda_model.predict_proba(projection.reshape(1, -1))[0]
+                classes = [str(c) for c in lda_model.classes_]
+                ranked = sorted(zip(classes, probs), key=lambda item: float(item[1]), reverse=True)
+                lda_best_label, top1_prob = ranked[0][0], float(ranked[0][1])
+                top2_prob = float(ranked[1][1]) if len(ranked) >= 2 else 0.0
+                lda_agrees = (
+                    lda_best_label == best_label
+                    and (top1_prob >= 0.55 or (top1_prob - top2_prob) >= 0.12)
+                )
+                matched_by = "PCA+LDA"
+            except Exception:
+                lda_agrees = True
+                matched_by = "PCA"
+
+        matched = bool(d1 < threshold and margin_ok and cosine_agrees and lda_agrees)
+        if not matched:
+            reasons = []
+            if d1 >= threshold:
+                reasons.append("distance")
+            if not margin_ok:
+                reasons.append("margin")
+            if not cosine_agrees:
+                reasons.append("cosine")
+            if not lda_agrees:
+                reasons.append("lda_disagree")
+            matched_by = f"Rejected({','.join(reasons)})" if reasons else "Rejected"
 
         return {
             "model_trained": True,
@@ -831,6 +902,8 @@ class EigenfaceEngine:
                     "distance": round(d1, 2),
                     "runner_up_distance": round(d2, 2) if d2 is not None else None,
                     "separation_ratio": round(separation_ratio, 3) if d2 is not None else None,
+                    "cosine_sim": round(best_label_cos_sim, 3),
+                    "matched_by": matched_by,
                     "threshold": round(threshold, 2),
                     "confidence": confidence,
                     "eyes_detected": 2,

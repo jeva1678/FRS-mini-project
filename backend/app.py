@@ -958,6 +958,8 @@ def api_attendance_recognize():
         rec_result["roll_number"] = primary_face.get("roll_number")
         rec_result["confidence"] = primary_face.get("confidence", 0.0)
         rec_result["distance"] = primary_face.get("distance")
+        rec_result["cosine_sim"] = primary_face.get("cosine_sim")
+        rec_result["matched_by"] = primary_face.get("matched_by")
         rec_result["threshold"] = primary_face.get("threshold", rec_result.get("threshold"))
 
     rec_result["liveness"] = liveness_state

@@ -39,6 +39,9 @@ let attendanceLoopTimer = null;
 let isRecognizing = false;
 let recognitionSeq = 0;
 let currentMatchedStudent = null;
+let recognitionHistory = [];
+let lastConfirmedFace = null;
+let lastFaceCenterX = null;
 let sessionEventCount = 0;
 const seenAlreadyMarked = new Set();
 
@@ -1836,6 +1839,12 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
       pillText = "#451a03";
       line1 = `Mismatch: ${face.name} (${face.roll_no})`;
       line2 = `d = ${distStr} · Expected ${face.expected_roll_no}`;
+    } else if (face.verifying) {
+      stroke = "#6366f1"; // Indigo (Verifying 2-of-3 frame consensus)
+      pillBg = "rgba(99, 102, 241, 0.92)";
+      pillText = "#eef2ff";
+      line1 = "Verifying...";
+      line2 = `d = ${distStr} · Stabilizing match`;
     } else if (face.matched) {
       if (face.marked_now) {
         stroke = "#34d399"; // Green (Newly Marked Present)
@@ -1925,6 +1934,9 @@ modeSingleBtn?.addEventListener("click", () => setAttendanceScanMode("single"));
 
 function resetAttendanceRecognitionState(message = "Face Space: awaiting face") {
   currentMatchedStudent = null;
+  recognitionHistory = [];
+  lastConfirmedFace = null;
+  lastFaceCenterX = null;
   clearAttendanceOverlay();
   if (pcaTelemetryEl && message) {
     pcaTelemetryEl.textContent = message;
@@ -1960,6 +1972,14 @@ async function runAttendanceTick() {
       return;
     }
 
+    // Clear rolling buffer if the face bounding box center shifts sharply (> 25% of frame width)
+    const currCenterX = (det.box.x + det.box.w / 2) / Math.max(1, det.frame_width);
+    if (lastFaceCenterX !== null && Math.abs(currCenterX - lastFaceCenterX) > 0.25) {
+      recognitionHistory = [];
+      lastConfirmedFace = null;
+    }
+    lastFaceCenterX = currCenterX;
+
     // 3. Crop the current face bounding box from the exact fresh frame
     const livenessState = advanceBrowserLiveness(det, videoEl);
     const frameUrl = cropFace100x100(freshFrameCanvas, det.box, 0.8);
@@ -1968,14 +1988,14 @@ async function runAttendanceTick() {
       return;
     }
 
-    const instantMark = Boolean(livenessState.verified);
+    // Always let client 2-of-3 consensus gate marking so a single noisy frame never marks
     const payload = {
       image: frameUrl,
       box: det.box,
       frame_width: det.frame_width,
       frame_height: det.frame_height,
       session_token: attendanceSessionToken,
-      instant_mark: instantMark,
+      instant_mark: false,
       ...(targetRoll ? { target_roll_no: targetRoll } : {}),
     };
 
@@ -2015,56 +2035,119 @@ async function runAttendanceTick() {
     }
 
     const f = faces[0];
-    currentMatchedStudent = f.matched
-      ? {
-          roll_no: f.roll_no || f.roll_number || "",
-          name: f.name || "",
-          confidence: f.confidence,
-          distance: f.distance,
-        }
-      : null;
+    const candidateKey =
+      f.matched && !f.target_mismatch
+        ? String(f.roll_no || f.roll_number || "unknown").toUpperCase()
+        : "unknown";
 
-    drawAttendanceOverlays(faces, res.frame_width, res.frame_height);
-
-    const coords = (f.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
-    pcaTelemetryEl.textContent = f.matched
-      ? `${f.name} (${f.roll_no}) · d=${f.distance} / ${f.threshold} · Conf: ${f.confidence}%`
-      : `Unknown · w=[${coords}, …] · d=${f.distance} > ${f.threshold}`;
-
-    // Handle newly marked attendance records (with fallback /api/attendance/mark if verified & matched)
-    let newlyMarked = Array.isArray(res.newly_marked) ? res.newly_marked : [];
-    if (
-      newlyMarked.length === 0 &&
-      window.livenessVerified &&
-      f.matched &&
-      f.student_id &&
-      !f.already_marked &&
-      !f.target_mismatch
-    ) {
-      try {
-        const markRes = await apiFetch("/api/attendance/mark", {
-          method: "POST",
-          body: JSON.stringify({
-            student_id: f.student_id,
-            roll_no: f.roll_no || f.roll_number || "",
-            confidence: f.confidence,
-            status: "Present",
-          }),
-        });
-        if (markRes?.record) {
-          newlyMarked = [markRes.record];
-          f.marked_now = true;
-          f.already_marked = true;
-          if (markRes.summary) res.summary = markRes.summary;
-        }
-      } catch (_) {}
+    recognitionHistory.push({ key: candidateKey, face: f });
+    if (recognitionHistory.length > 3) {
+      recognitionHistory = recognitionHistory.slice(-3);
     }
+
+    // Count votes across the last 3 consecutive frames
+    const counts = new Map();
+    recognitionHistory.forEach((entry) => {
+      counts.set(entry.key, (counts.get(entry.key) || 0) + 1);
+    });
+
+    let consensusKey = null;
+    for (const [key, count] of counts.entries()) {
+      if (count >= 2) {
+        consensusKey = key;
+        break;
+      }
+    }
+
+    let displayFace;
+    if (consensusKey && consensusKey !== "unknown") {
+      const latestMatch =
+        [...recognitionHistory].reverse().find((e) => e.key === consensusKey)?.face || f;
+      displayFace = { ...latestMatch, box: f.box };
+      lastConfirmedFace = displayFace;
+      currentMatchedStudent = {
+        roll_no: displayFace.roll_no || displayFace.roll_number || "",
+        name: displayFace.name || "",
+        confidence: displayFace.confidence,
+        distance: displayFace.distance,
+      };
+    } else if (consensusKey === "unknown") {
+      lastConfirmedFace = null;
+      currentMatchedStudent = null;
+      displayFace = f;
+    } else if (lastConfirmedFace) {
+      displayFace = { ...lastConfirmedFace, box: f.box, marked_now: false };
+    } else {
+      currentMatchedStudent = null;
+      displayFace = { ...f, verifying: true, matched: false };
+    }
+
+    // Mark attendance only when 2-of-3 consensus confirms a student and liveness is verified
+    let newlyMarked = [];
+    if (
+      consensusKey &&
+      consensusKey !== "unknown" &&
+      displayFace.matched &&
+      !displayFace.target_mismatch
+    ) {
+      const confirmedRoll = String(
+        displayFace.roll_no || displayFace.roll_number || ""
+      ).toUpperCase();
+      const locallyMarked = getTodayLocalAttendance().some(
+        (r) =>
+          String(r.roll_no || r.roll_number || "").toUpperCase() === confirmedRoll &&
+          String(r.status || "").toLowerCase() === "present"
+      );
+      if (locallyMarked) {
+        displayFace.already_marked = true;
+      }
+
+      if (
+        (livenessState.verified || window.livenessVerified) &&
+        displayFace.student_id &&
+        !displayFace.already_marked
+      ) {
+        try {
+          const markRes = await apiFetch("/api/attendance/mark", {
+            method: "POST",
+            body: JSON.stringify({
+              student_id: displayFace.student_id,
+              roll_no: confirmedRoll,
+              confidence: displayFace.confidence,
+              status: "Present",
+            }),
+          });
+          if (markRes?.record) {
+            markRes.record.distance = displayFace.distance;
+            newlyMarked = [markRes.record];
+            displayFace.marked_now = true;
+            displayFace.already_marked = true;
+            lastConfirmedFace = displayFace;
+            if (markRes.summary) res.summary = markRes.summary;
+          }
+        } catch (markErr) {
+          if (String(markErr.message || "").toLowerCase().includes("already")) {
+            displayFace.already_marked = true;
+            lastConfirmedFace = displayFace;
+          }
+        }
+      }
+    }
+
+    drawAttendanceOverlays([displayFace], res.frame_width, res.frame_height);
+
+    const coords = (displayFace.face_space_coords || []).slice(0, 3).map((v) => Math.round(v)).join(", ");
+    pcaTelemetryEl.textContent = displayFace.verifying
+      ? `Verifying… d=${displayFace.distance} / ${displayFace.threshold}`
+      : displayFace.matched
+        ? `${displayFace.name} (${displayFace.roll_no}) · d=${displayFace.distance} / ${displayFace.threshold} · Conf: ${displayFace.confidence}%`
+        : `Unknown · w=[${coords}, …] · d=${displayFace.distance} > ${displayFace.threshold}`;
 
     if (newlyMarked.length > 0) {
       upsertLocalAttendanceRecords(newlyMarked, true);
       newlyMarked.forEach((rec) => {
         const roll = rec.roll_no || rec.roll_number || "";
-        const distVal = rec.distance ?? f.distance ?? res.distance;
+        const distVal = rec.distance ?? displayFace.distance ?? res.distance;
         const distSuffix =
           distVal !== undefined && distVal !== null ? ` · d = ${Number(distVal).toFixed(2)}` : "";
         showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`);
@@ -2077,18 +2160,23 @@ async function runAttendanceTick() {
       });
       if (res.summary) renderReviewSummary(res.summary);
       renderTodayAttendanceList(getTodayLocalAttendance());
-    } else {
-      faces.forEach((face) => {
-        if (face.matched && face.already_marked && !face.marked_now && !seenAlreadyMarked.has(face.roll_no)) {
-          seenAlreadyMarked.add(face.roll_no);
-          const distSuffix =
-            face.distance !== undefined && face.distance !== null ? ` · d = ${Number(face.distance).toFixed(2)}` : "";
-          appendSessionLog(
-            `${face.name} (${face.roll_no}) already marked today · ${Number(face.confidence || 0).toFixed(1)}%${distSuffix}`,
-            "dup"
-          );
-        }
-      });
+    } else if (
+      consensusKey &&
+      consensusKey !== "unknown" &&
+      displayFace.matched &&
+      displayFace.already_marked &&
+      !displayFace.marked_now &&
+      !seenAlreadyMarked.has(displayFace.roll_no)
+    ) {
+      seenAlreadyMarked.add(displayFace.roll_no);
+      const distSuffix =
+        displayFace.distance !== undefined && displayFace.distance !== null
+          ? ` · d = ${Number(displayFace.distance).toFixed(2)}`
+          : "";
+      appendSessionLog(
+        `${displayFace.name} (${displayFace.roll_no}) already marked today · ${Number(displayFace.confidence || 0).toFixed(1)}%${distSuffix}`,
+        "dup"
+      );
     }
   } catch (err) {
     if (seq === recognitionSeq) {
@@ -2186,6 +2274,9 @@ function stopAttendanceCamera() {
   isRecognizing = false;
   recognitionSeq += 1;
   currentMatchedStudent = null;
+  recognitionHistory = [];
+  lastConfirmedFace = null;
+  lastFaceCenterX = null;
   clearAttendanceOverlay();
 
   if (attendanceSessionToken) {
@@ -2340,24 +2431,82 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
 });
 
 // ---------------------------------------------------------------------------
-// Review Attendance Tab (KPIs, Date Range, Search, Override Toggle, CSV)
+// Review Attendance Tab (Single-Day Roster, KPIs, Search, Override Toggle, CSV, PDF)
 // ---------------------------------------------------------------------------
 
+function getSelectedReviewDate() {
+  const dateInput = document.getElementById("review-date");
+  const todayIst = getLocalDateStr();
+  if (dateInput && !dateInput.value) {
+    dateInput.value = todayIst;
+  }
+  return (dateInput?.value || todayIst).slice(0, 10);
+}
+
 function buildReviewFilterParams() {
-  const dateVal = document.getElementById("review-date")?.value || "";
-  const startVal = document.getElementById("review-start-date")?.value || "";
-  const endVal = document.getElementById("review-end-date")?.value || "";
+  const dateVal = getSelectedReviewDate();
   const qVal = document.getElementById("review-search")?.value.trim() || "";
 
   const params = new URLSearchParams();
-  if (dateVal) {
-    params.set("date", dateVal);
-  } else {
-    if (startVal) params.set("start_date", startVal);
-    if (endVal) params.set("end_date", endVal);
-  }
+  if (dateVal) params.set("date", dateVal);
   if (qVal) params.set("q", qVal);
   return params;
+}
+
+function buildSingleDayRoster(allRecords, studentsList, selectedDate) {
+  const students =
+    Array.isArray(studentsList) && studentsList.length > 0
+      ? studentsList
+      : (loadSyncBundle()?.students || []);
+
+  const byRoll = new Map();
+  (Array.isArray(allRecords) ? allRecords : []).forEach((r) => {
+    const recDate = String(r.date || "").slice(0, 10);
+    const roll = String(r.roll_no || r.roll_number || "").trim().toUpperCase();
+    if (recDate === selectedDate && roll) {
+      byRoll.set(roll, { ...r, roll_no: roll, date: recDate });
+    }
+  });
+
+  const roster = [];
+  const seenRolls = new Set();
+
+  students.forEach((s) => {
+    const roll = String(s.roll_no || "").trim().toUpperCase();
+    if (!roll) return;
+    seenRolls.add(roll);
+    const existing = byRoll.get(roll);
+    if (existing) {
+      roster.push({
+        ...existing,
+        student_id: existing.student_id ?? s.id ?? "",
+        name: existing.name || s.name || roll,
+        section: existing.section || s.section || "",
+        department: existing.department || s.department || "Mathematics",
+      });
+    } else {
+      roster.push({
+        id: "",
+        student_id: s.id ?? "",
+        roll_no: roll,
+        name: s.name || roll,
+        section: s.section || "",
+        department: s.department || "Mathematics",
+        date: selectedDate,
+        time: "—",
+        confidence: null,
+        status: "Absent",
+      });
+    }
+  });
+
+  byRoll.forEach((rec, roll) => {
+    if (!seenRolls.has(roll)) {
+      roster.push(rec);
+    }
+  });
+
+  return roster;
 }
 
 function renderReviewSummary(summary) {
@@ -2365,139 +2514,48 @@ function renderReviewSummary(summary) {
   const totalEl = document.getElementById("rev-kpi-total");
   const pctEl = document.getElementById("rev-kpi-today-pct");
   const todaySubEl = document.getElementById("rev-kpi-today-sub");
-  const belowEl = document.getElementById("rev-kpi-below75");
-  const belowSubEl = document.getElementById("rev-kpi-below75-sub");
-  const belowPanel = document.getElementById("below75-panel");
-  const belowList = document.getElementById("below75-list");
+  const absentEl = document.getElementById("rev-kpi-absent");
 
-  if (totalEl) totalEl.textContent = summary.total_students ?? 0;
-  if (pctEl) pctEl.textContent = `${Number(summary.today_attendance_pct ?? 0).toFixed(1)}%`;
-  if (todaySubEl) {
-    todaySubEl.textContent = `${summary.today_present_count ?? 0} / ${summary.total_students ?? 0} Present today`;
-  }
-  if (belowEl) belowEl.textContent = summary.below_75_count ?? 0;
-  if (belowSubEl) {
-    const days = summary.total_session_days ?? 0;
-    belowSubEl.textContent = `Across ${days} recorded class day${days === 1 ? "" : "s"}`;
-  }
+  const total = Number(summary.total_students ?? 0);
+  const present = Number(summary.present_count ?? summary.today_present_count ?? 0);
+  const absent = Number(summary.absent_count ?? Math.max(0, total - present));
+  const pct =
+    summary.attendance_pct ??
+    summary.today_attendance_pct ??
+    (total > 0 ? Math.round((present / total) * 1000) / 10 : 0);
 
-  const flagged = summary.below_75_students || [];
-  if (belowPanel && belowList) {
-    if (flagged.length === 0) {
-      belowPanel.classList.add("hidden");
-      belowList.innerHTML = "";
-    } else {
-      belowPanel.classList.remove("hidden");
-      belowList.innerHTML = flagged
-        .map(
-          (stu) => `
-          <div class="rounded-xl border border-rose-500/35 bg-slate-950/75 p-3">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-white">${escapeHtml(stu.name)}</p>
-                <p class="font-mono-math text-[11px] text-rose-300">${escapeHtml(stu.roll_no)}${stu.section ? ` · ${escapeHtml(stu.section)}` : ""}</p>
-              </div>
-              <span class="shrink-0 rounded-full bg-rose-500/20 px-2 py-0.5 font-mono-math text-xs font-bold text-rose-300 ring-1 ring-rose-500/40">
-                ${Number(stu.attendance_pct).toFixed(1)}%
-              </span>
-            </div>
-            <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div class="h-full rounded-full bg-rose-500" style="width: ${Math.min(100, Math.max(0, Number(stu.attendance_pct)))}%"></div>
-            </div>
-            <p class="mt-1.5 font-mono-math text-[10px] text-slate-400">
-              ${stu.present_days} / ${stu.total_days} classes attended
-            </p>
-          </div>`
-        )
-        .join("");
-    }
-  }
+  if (totalEl) totalEl.textContent = String(total);
+  if (pctEl) pctEl.textContent = `${Number(pct).toFixed(1)}%`;
+  if (todaySubEl) todaySubEl.textContent = `${present} / ${total} Present`;
+  if (absentEl) absentEl.textContent = String(absent);
 }
 
-function filterAttendanceRecords(allRecords) {
-  const dateVal = (document.getElementById("review-date")?.value || "").trim();
-  const startVal = (document.getElementById("review-start-date")?.value || "").trim();
-  const endVal = (document.getElementById("review-end-date")?.value || "").trim();
+function filterAttendanceRecords(roster) {
   const qVal = (document.getElementById("review-search")?.value || "").trim().toLowerCase();
-
-  return allRecords.filter((r) => {
-    const recDate = String(r.date || "").slice(0, 10);
-    if (dateVal) {
-      if (recDate !== dateVal) return false;
-    } else {
-      if (startVal && recDate < startVal) return false;
-      if (endVal && recDate > endVal) return false;
-    }
-    if (qVal) {
-      const hay = `${r.roll_no || r.roll_number || ""} ${r.name || ""} ${r.section || ""} ${r.department || ""}`.toLowerCase();
-      if (!hay.includes(qVal)) return false;
-    }
-    return true;
+  if (!qVal) return roster;
+  return roster.filter((r) => {
+    const hay = `${r.roll_no || r.roll_number || ""} ${r.name || ""} ${r.section || ""} ${r.department || ""}`.toLowerCase();
+    return hay.includes(qVal);
   });
 }
 
-function computeLocalReviewSummary(allRecords, studentsList) {
-  const students = Array.isArray(studentsList) && studentsList.length > 0
-    ? studentsList
-    : (loadSyncBundle()?.students || []);
-  const today = getLocalDateStr();
-
-  const sessionDates = new Set();
-  const presentDatesByRoll = new Map();
-  let todayPresentCount = 0;
-
-  const dedupedByKey = new Map();
-  (Array.isArray(allRecords) ? allRecords : []).forEach((r) => {
-    const recDate = String(r.date || "").slice(0, 10);
-    const roll = String(r.roll_no || r.roll_number || "").trim().toUpperCase();
-    if (!roll || !recDate) return;
-    dedupedByKey.set(`${roll}_${recDate}`, { ...r, roll_no: roll, date: recDate });
-  });
-
-  dedupedByKey.forEach((r) => {
-    const recDate = r.date;
-    const roll = r.roll_no;
-    const isPresent = String(r.status || "").toLowerCase() === "present";
-    if (recDate) sessionDates.add(recDate);
-    if (recDate === today && isPresent) {
-      todayPresentCount += 1;
-    }
-    if (roll && recDate && isPresent) {
-      if (!presentDatesByRoll.has(roll)) presentDatesByRoll.set(roll, new Set());
-      presentDatesByRoll.get(roll).add(recDate);
-    }
-  });
-
-  const totalStudents = students.length;
-  const totalSessionDays = sessionDates.size;
-  const todayPct = totalStudents > 0 ? Math.round((todayPresentCount / totalStudents) * 1000) / 10 : 0;
-
-  const below75Students = [];
-  if (totalSessionDays > 0) {
-    students.forEach((s) => {
-      const roll = String(s.roll_no || "").trim().toUpperCase();
-      const presentDays = presentDatesByRoll.get(roll)?.size || 0;
-      const pct = Math.round((presentDays / totalSessionDays) * 1000) / 10;
-      if (pct < 75) {
-        below75Students.push({
-          roll_no: s.roll_no,
-          name: s.name,
-          section: s.section || "",
-          present_days: presentDays,
-          total_days: totalSessionDays,
-          attendance_pct: pct,
-        });
-      }
-    });
-  }
+function computeLocalReviewSummary(allRecords, studentsList, targetDate = null) {
+  const selectedDate = targetDate || getSelectedReviewDate();
+  const roster = buildSingleDayRoster(allRecords, studentsList, selectedDate);
+  const totalStudents = roster.length;
+  const presentCount = roster.filter(
+    (r) => String(r.status || "").toLowerCase() === "present"
+  ).length;
+  const absentCount = Math.max(0, totalStudents - presentCount);
+  const pct = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 1000) / 10 : 0;
 
   return {
     total_students: totalStudents,
-    today_present_count: todayPresentCount,
-    today_attendance_pct: todayPct,
-    total_session_days: totalSessionDays,
-    below_75_count: below75Students.length,
-    below_75_students: below75Students,
+    present_count: presentCount,
+    absent_count: absentCount,
+    attendance_pct: pct,
+    today_present_count: presentCount,
+    today_attendance_pct: pct,
   };
 }
 
@@ -2506,6 +2564,7 @@ async function loadReviewAttendance() {
   const countLabel = document.getElementById("review-count-label");
 
   try {
+    const selectedDate = getSelectedReviewDate();
     const data = await apiFetch("/api/attendance");
     const serverRecords = data.records || [];
     const mergedRecords = serverRecords.length > 0
@@ -2517,20 +2576,21 @@ async function loadReviewAttendance() {
     }
 
     const students = loadSyncBundle()?.students || [];
-    const summary = computeLocalReviewSummary(mergedRecords, students);
+    const roster = buildSingleDayRoster(mergedRecords, students, selectedDate);
+    const summary = computeLocalReviewSummary(mergedRecords, students, selectedDate);
     renderReviewSummary(summary);
 
-    const records = filterAttendanceRecords(mergedRecords);
+    const records = filterAttendanceRecords(roster);
     lastReviewRecords = records;
     if (countLabel) {
-      countLabel.textContent = `${records.length} record${records.length === 1 ? "" : "s"}`;
+      countLabel.textContent = `${records.length} student${records.length === 1 ? "" : "s"} · ${selectedDate}`;
     }
 
     if (records.length === 0) {
       tbody.innerHTML = `
         <tr>
           <td colspan="8" class="px-4 py-8 text-center text-xs text-slate-500">
-            No attendance records match the current filters.
+            No students match the current search filter for ${escapeHtml(selectedDate)}.
           </td>
         </tr>`;
       return;
@@ -2550,7 +2610,7 @@ async function loadReviewAttendance() {
         return `
           <tr class="hover:bg-slate-800/40">
             <td class="px-4 py-3 font-mono-math text-xs">${escapeHtml(r.date)}</td>
-            <td class="px-4 py-3 font-mono-math text-xs text-slate-400">${escapeHtml(r.time)}</td>
+            <td class="px-4 py-3 font-mono-math text-xs text-slate-400">${escapeHtml(r.time || "—")}</td>
             <td class="px-4 py-3 font-mono-math text-xs text-indigo-300">${escapeHtml(r.roll_no)}</td>
             <td class="px-4 py-3 font-medium text-white">${escapeHtml(r.name)}</td>
             <td class="px-4 py-3 font-mono-math text-xs text-sky-300">${escapeHtml(r.section || r.department)}</td>
@@ -2567,7 +2627,8 @@ async function loadReviewAttendance() {
                 aria-checked="${isPresent}"
                 aria-label="Toggle ${escapeHtml(r.name)} to ${nextStatus}"
                 title="Click to mark ${nextStatus}"
-                data-toggle-record="${r.id}"
+                data-toggle-record="${escapeHtml(r.id ?? "")}"
+                data-student-id="${escapeHtml(r.student_id ?? "")}"
                 data-next-status="${nextStatus}"
                 data-roll-no="${escapeHtml(r.roll_no)}"
                 data-record-date="${escapeHtml(r.date)}"
@@ -2582,16 +2643,27 @@ async function loadReviewAttendance() {
 
     tbody.querySelectorAll("[data-toggle-record]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const recordId = btn.getAttribute("data-toggle-record");
+        const recordId = btn.getAttribute("data-toggle-record") || "";
+        const studentId = btn.getAttribute("data-student-id") || "";
         const nextStatus = btn.getAttribute("data-next-status");
         const rollNo = btn.getAttribute("data-roll-no") || "";
-        const recDate = btn.getAttribute("data-record-date") || "";
+        const recDate = btn.getAttribute("data-record-date") || selectedDate;
         btn.disabled = true;
         try {
-          const res = await apiFetch(`/api/attendance/${recordId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: nextStatus, roll_no: rollNo, date: recDate }),
-          });
+          const res = recordId
+            ? await apiFetch(`/api/attendance/${recordId}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: nextStatus, roll_no: rollNo, date: recDate }),
+              })
+            : await apiFetch("/api/attendance/override", {
+                method: "PUT",
+                body: JSON.stringify({
+                  student_id: studentId ? Number(studentId) : undefined,
+                  roll_no: rollNo,
+                  date: recDate,
+                  status: nextStatus,
+                }),
+              });
           showToast(`Updated ${res.record.name} (${res.record.date}) → ${res.record.status}`);
           if (res.record) {
             upsertLocalAttendanceRecords([res.record], false);
@@ -2611,22 +2683,7 @@ async function loadReviewAttendance() {
   }
 }
 
-// Keep single date and date range mutually exclusive for clear UX
-document.getElementById("review-date")?.addEventListener("change", (event) => {
-  if (event.target.value) {
-    document.getElementById("review-start-date").value = "";
-    document.getElementById("review-end-date").value = "";
-  }
-  loadReviewAttendance();
-});
-["review-start-date", "review-end-date"].forEach((id) => {
-  document.getElementById(id)?.addEventListener("change", (event) => {
-    if (event.target.value) {
-      document.getElementById("review-date").value = "";
-    }
-    loadReviewAttendance();
-  });
-});
+document.getElementById("review-date")?.addEventListener("change", loadReviewAttendance);
 
 let reviewSearchTimer = null;
 document.getElementById("review-search")?.addEventListener("input", () => {
@@ -2634,7 +2691,7 @@ document.getElementById("review-search")?.addEventListener("input", () => {
   reviewSearchTimer = setTimeout(loadReviewAttendance, 260);
 });
 
-["review-date", "review-start-date", "review-end-date", "review-search"].forEach((id) => {
+["review-date", "review-search"].forEach((id) => {
   document.getElementById(id)?.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -2650,9 +2707,8 @@ document.getElementById("review-filter-btn")?.addEventListener("click", () => {
 });
 document.getElementById("review-clear-btn")?.addEventListener("click", () => {
   clearTimeout(reviewSearchTimer);
-  document.getElementById("review-date").value = "";
-  document.getElementById("review-start-date").value = "";
-  document.getElementById("review-end-date").value = "";
+  const dateInput = document.getElementById("review-date");
+  if (dateInput) dateInput.value = getLocalDateStr();
   document.getElementById("review-search").value = "";
   loadReviewAttendance();
 });
@@ -2705,44 +2761,31 @@ function csvCell(value) {
 
 document.getElementById("print-report-btn")?.addEventListener("click", () => {
   const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
-  const dateVal = document.getElementById("review-date")?.value || "";
-  const startVal = document.getElementById("review-start-date")?.value || "";
-  const endVal = document.getElementById("review-end-date")?.value || "";
+  const selectedDate = getSelectedReviewDate();
   const searchVal = (document.getElementById("review-search")?.value || "").trim();
 
-  let rangeText = "All Recorded Dates";
-  if (dateVal) {
-    rangeText = `Date: ${dateVal}`;
-  } else if (startVal && endVal) {
-    rangeText = `${startVal} to ${endVal}`;
-  } else if (startVal) {
-    rangeText = `From ${startVal}`;
-  } else if (endVal) {
-    rangeText = `Up to ${endVal}`;
-  }
+  let dateText = selectedDate;
   if (searchVal) {
-    rangeText += ` · Filter: "${searchVal}"`;
+    dateText += ` · Filter: "${searchVal}"`;
   }
 
   const enrolledNum = Number(document.getElementById("rev-kpi-total")?.textContent || 0);
   const presentCount = records.filter((r) => String(r.status || "").toLowerCase() === "present").length;
-  const pct =
-    !startVal && !endVal && enrolledNum > 0 && records.length <= enrolledNum
-      ? Math.min(100, (presentCount / enrolledNum) * 100)
-      : records.length > 0
-        ? (presentCount / records.length) * 100
-        : 0;
+  const absentCount = Math.max(0, enrolledNum - presentCount);
+  const pct = enrolledNum > 0 ? Math.min(100, (presentCount / enrolledNum) * 100) : 0;
 
   const rangeEl = document.getElementById("print-date-range");
   const genEl = document.getElementById("print-generated-at");
   const enrolledEl = document.getElementById("print-kpi-enrolled");
   const presentEl = document.getElementById("print-kpi-present");
+  const absentEl = document.getElementById("print-kpi-absent");
   const pctEl = document.getElementById("print-kpi-pct");
 
-  if (rangeEl) rangeEl.textContent = rangeText;
-  if (genEl) genEl.textContent = new Date().toLocaleString();
+  if (rangeEl) rangeEl.textContent = dateText;
+  if (genEl) genEl.textContent = `${getLocalDateStr()} ${getLocalTimeStr()} IST`;
   if (enrolledEl) enrolledEl.textContent = String(enrolledNum);
   if (presentEl) presentEl.textContent = String(presentCount);
+  if (absentEl) absentEl.textContent = String(absentCount);
   if (pctEl) pctEl.textContent = `${pct.toFixed(1)}%`;
 
   window.print();
@@ -2765,14 +2808,14 @@ document.getElementById("clear-attendance-btn")?.addEventListener("click", async
     saveAttendanceToBundle([]);
     seenAlreadyMarked.clear();
 
-    const res = await apiFetch("/api/attendance/clear", { method: "DELETE" });
+    await apiFetch("/api/attendance/clear", { method: "DELETE" });
     const students = loadSyncBundle()?.students || [];
-    const resetSummary = res?.summary || computeLocalReviewSummary([], students);
+    const resetSummary = computeLocalReviewSummary([], students, getSelectedReviewDate());
     renderReviewSummary(resetSummary);
     renderTodayAttendanceList([]);
     await loadReviewAttendance();
 
-    showToast("All attendance records cleared. Recorded class days reset to 0.");
+    showToast("All attendance records cleared.");
   } catch (err) {
     showToast(err.message || "Could not clear attendance records.", "error");
   } finally {
@@ -2783,7 +2826,7 @@ document.getElementById("clear-attendance-btn")?.addEventListener("click", async
 document.getElementById("export-csv-btn")?.addEventListener("click", () => {
   const records = Array.isArray(lastReviewRecords) ? lastReviewRecords : [];
   if (records.length === 0) {
-    showToast("No attendance records to export for the current filter.", "error");
+    showToast("No attendance records to export for the selected date.", "error");
     return;
   }
 
@@ -2805,10 +2848,7 @@ document.getElementById("export-csv-btn")?.addEventListener("click", () => {
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
 
-  const dateVal = document.getElementById("review-date")?.value || "";
-  const startVal = document.getElementById("review-start-date")?.value || "";
-  const endVal = document.getElementById("review-end-date")?.value || "";
-  const suffix = dateVal || (startVal || endVal ? `${startVal || "start"}_to_${endVal || "latest"}` : getLocalDateStr());
+  const suffix = getSelectedReviewDate();
 
   const link = document.createElement("a");
   link.href = url;
