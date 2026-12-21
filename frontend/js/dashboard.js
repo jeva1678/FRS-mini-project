@@ -515,7 +515,7 @@ function initFirebaseRouteProtection() {
         if (cloudRes && (cloudRes.studentsCount > 0 || cloudRes.attendanceCount > 0)) {
           await loadStudents();
           renderTodayAttendanceList(getTodayLocalAttendance());
-          await loadReviewData?.();
+          await loadReviewAttendance();
         }
       }
     });
@@ -1979,24 +1979,43 @@ async function loadStudents() {
     tbody.querySelectorAll("[data-delete-roll]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const roll = btn.getAttribute("data-delete-roll") || "";
-        const name = btn.getAttribute("data-delete-name") || roll;
-        if (!window.confirm(`Delete ${name} (${roll}) and all their face samples?`)) {
+        const rollUpper = String(roll).trim().toUpperCase();
+        const name = btn.getAttribute("data-delete-name") || rollUpper;
+        if (!rollUpper) return;
+        if (!window.confirm(`Delete ${name} (${rollUpper}) and all their face samples?`)) {
           return;
         }
+
+        const originalLabel = btn.textContent;
         btn.disabled = true;
+        btn.textContent = "Deleting...";
+
         try {
-          const res = await apiFetch(`/api/students/${encodeURIComponent(roll)}`, {
+          // 1. Delete from Firestore first (students + students_embeddings) so cloud never resurrects it
+          if (window.frsCloud?.deleteStudentFromCloud) {
+            await window.frsCloud.deleteStudentFromCloud(rollUpper);
+          }
+
+          // 2. Delete from Flask backend (/tmp SQLite + /dataset + retrain PCA)
+          const res = await apiFetch(`/api/students/${encodeURIComponent(rollUpper)}`, {
             method: "DELETE",
           });
 
+          // 3. Purge from all localStorage & in-memory caches
           const existingBundle = loadSyncBundle() || {};
           const nextDataset = { ...(existingBundle.dataset || {}) };
           delete nextDataset[roll];
+          delete nextDataset[rollUpper];
+
           const nextEmbeddings = { ...loadLocalEmbeddingsMap() };
-          delete nextEmbeddings[String(roll || "").trim().toUpperCase()];
-          const nextStudents = Array.isArray(res?.students)
-            ? res.students
-            : (existingBundle.students || []).filter((st) => st.roll_no !== roll);
+          delete nextEmbeddings[roll];
+          delete nextEmbeddings[rollUpper];
+          saveLocalEmbeddingsMap(nextEmbeddings);
+
+          const nextStudents = (
+            Array.isArray(res?.students) ? res.students : existingBundle.students || []
+          ).filter((st) => String(st.roll_no || "").trim().toUpperCase() !== rollUpper);
+
           saveSyncBundle({
             ...existingBundle,
             students: nextStudents,
@@ -2004,16 +2023,36 @@ async function loadStudents() {
             embeddings: nextEmbeddings,
             model_b64: res?.sync_bundle?.model_b64 ?? null,
           });
-          reconCache.clear();
-          window.frsCloud?.deleteStudentFromCloud?.(roll);
 
-          showToast(`${name} (${roll}) deleted and PCA model updated.`);
+          reconCache.clear();
+          window.__expandedSampleRolls?.delete(rollUpper);
+          multiFaceTracks = [];
+          seenAlreadyMarked.delete(rollUpper);
+          if (String(currentMatchedStudent?.roll_no || "").toUpperCase() === rollUpper) {
+            currentMatchedStudent = null;
+          }
+          if (String(lastConfirmedFace?.roll_no || "").toUpperCase() === rollUpper) {
+            lastConfirmedFace = null;
+          }
+          if (attendanceTargetSelectEl && String(attendanceTargetSelectEl.value || "").toUpperCase() === rollUpper) {
+            attendanceTargetSelectEl.value = "";
+          }
+
+          // 4. Refresh UI directly from updated cloud/local state
+          if (window.frsCloud?.loadAllFromCloud) {
+            await window.frsCloud.loadAllFromCloud();
+          }
+
+          showToast(`${name} (${rollUpper}) permanently deleted.`);
           await loadStudents();
-          await loadReviewData?.();
+          await loadReviewAttendance();
+          await loadMathLab();
         } catch (err) {
-          showToast(err.message, "error");
+          const detail = [err?.code, err?.status, err?.message].filter(Boolean).join(" · ");
+          showToast(detail || "Failed to delete student.", "error");
         } finally {
           btn.disabled = false;
+          btn.textContent = originalLabel;
         }
       });
     });
@@ -3904,8 +3943,11 @@ async function loadEigenfacesShowcase() {
         viz = await apiFetch("/api/math-lab/pca");
       }
     }
-    if (!viz.trained) {
-      emptyEl?.classList.remove("hidden");
+    if (!viz.trained || !(viz.eigenfaces || []).length) {
+      if (emptyEl) {
+        emptyEl.textContent = "Enroll at least 2 students to view eigenfaces.";
+        emptyEl.classList.remove("hidden");
+      }
       contentEl?.classList.add("hidden");
       return;
     }

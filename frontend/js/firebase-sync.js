@@ -266,17 +266,27 @@ window.frsCloud = {
 
   async deleteStudentFromCloud(rollNumber) {
     const roll = String(rollNumber || "").trim().toUpperCase();
+    const rawTrimmed = String(rollNumber || "").trim();
     if (!roll) return false;
-    try {
-      await Promise.all([
-        deleteDoc(doc(db, "students", roll)),
-        deleteDoc(doc(db, "students_embeddings", roll)),
-      ]);
-      return true;
-    } catch (err) {
-      console.warn("Firestore deleteStudentFromCloud failed:", err);
-      return false;
+    const targets = [
+      deleteDoc(doc(db, "students", roll)),
+      deleteDoc(doc(db, "students_embeddings", roll)),
+    ];
+    if (rawTrimmed && rawTrimmed !== roll) {
+      targets.push(
+        deleteDoc(doc(db, "students", rawTrimmed)),
+        deleteDoc(doc(db, "students_embeddings", rawTrimmed))
+      );
     }
+    const results = await Promise.allSettled(targets);
+    const rejected = results.find(
+      (r) => r.status === "rejected" && r.reason?.code !== "not-found"
+    );
+    if (rejected) {
+      console.warn("Firestore deleteStudentFromCloud partial error:", rejected.reason);
+      throw rejected.reason;
+    }
+    return true;
   },
 
   async saveStudentEmbeddingsToCloud(student) {
@@ -443,26 +453,18 @@ window.frsCloud = {
 
       attendance.sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
 
-      if (students.length > 0 || Object.keys(embeddings).length > 0 || attendance.length > 0) {
-        const existingBundle = window.loadSyncBundle?.() || {};
-        const nextStudents = students.length > 0 ? students : existingBundle.students || [];
-        const nextDataset =
-          Object.keys(dataset).length > 0 ? dataset : existingBundle.dataset || {};
-        const nextEmbeddings =
-          Object.keys(embeddings).length > 0 ? embeddings : existingBundle.embeddings || {};
-        const nextAttendance =
-          attendance.length > 0 ? attendance : existingBundle.attendance || [];
+      const existingBundle = window.loadSyncBundle?.() || {};
+      window.saveLocalAttendanceRecords?.(attendance);
+      window.saveSyncBundle?.({
+        ...existingBundle,
+        students,
+        dataset,
+        embeddings,
+        attendance,
+        model_b64: null,
+      });
 
-        window.saveLocalAttendanceRecords?.(nextAttendance);
-        window.saveSyncBundle?.({
-          ...existingBundle,
-          students: nextStudents,
-          dataset: nextDataset,
-          embeddings: nextEmbeddings,
-          attendance: nextAttendance,
-          model_b64: null,
-        });
-
+      if (students.length > 0 || attendance.length > 0) {
         await window.syncModelToBackendIfNeeded?.();
       }
 

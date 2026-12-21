@@ -367,27 +367,36 @@ def api_students_create():
 @app.delete("/api/students/<identifier>")
 @login_required_api
 def api_students_delete(identifier: str):
-    """Remove a student by roll_number (or numeric id), delete their dataset samples, and retrain PCA."""
+    """Cold-start-safe, idempotent delete by roll_number (or numeric id) with safe PCA retrain."""
+    from urllib.parse import unquote
+
+    decoded = unquote(str(identifier or "")).strip()
+    if not decoded:
+        return jsonify({"error": "Roll number is required."}), 400
+
+    safe_roll = None
     target = None
     try:
-        safe_roll = sanitize_roll_no(identifier)
+        safe_roll = sanitize_roll_no(decoded)
         target = get_student_by_roll(safe_roll)
     except ValueError:
-        target = None
+        safe_roll = decoded.upper()
+        target = get_student_by_roll(safe_roll)
 
-    if target is None and identifier.isdigit():
-        deleted = delete_student(int(identifier))
-    elif target is not None:
+    deleted = None
+    if target is not None:
         deleted = delete_student(int(target["id"]))
-    else:
-        deleted = None
+    elif decoded.isdigit():
+        deleted = delete_student(int(decoded))
 
-    if deleted is None:
-        return jsonify({"error": "Student not found."}), 404
+    deleted_roll = (deleted["roll_no"] if deleted else safe_roll) or decoded.upper()
 
-    engine.delete_student_samples(deleted["roll_no"])
+    try:
+        engine.delete_student_samples(deleted_roll)
+    except Exception:
+        pass
 
-    retrain_info = None
+    retrain_info: dict = {"trained": False, "n_samples": 0, "n_students": 0}
     try:
         retrain_info = engine.retrain_from_dataset()
         if retrain_info.get("trained"):
@@ -401,16 +410,26 @@ def api_students_delete(identifier: str):
     except Exception as exc:
         retrain_info = {"trained": False, "error": str(exc)}
 
+    remaining_students = get_students()
+    try:
+        export_dataset = engine.export_dataset_samples()
+        export_model = engine.export_model_b64()
+    except Exception:
+        export_dataset = {}
+        export_model = None
+
     return jsonify(
         {
+            "success": True,
             "ok": True,
-            "deleted": deleted,
+            "deleted": deleted_roll,
+            "deleted_record": deleted,
             "model": retrain_info,
-            "students": get_students(),
+            "students": remaining_students,
             "sync_bundle": {
-                "students": get_students(),
-                "dataset": engine.export_dataset_samples(),
-                "model_b64": engine.export_model_b64(),
+                "students": remaining_students,
+                "dataset": export_dataset,
+                "model_b64": export_model,
             },
         }
     )
