@@ -42,11 +42,11 @@
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // 3-tier depth configuration (crisp resting visibility behind 3px clear glass)
+  // 3-tier depth configuration (clear resting strokes behind optical glass)
   const DEPTH_TIERS = [
-    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.30 },
-    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.32 },
-    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.34 },
+    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.26 },
+    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.28 },
+    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.30 },
   ];
 
   const CELL_SIZE = 94;
@@ -425,17 +425,17 @@
       const sAlpha = cBaseStrokeAlpha[i] * atten;
 
       if (tier >= 1.0) {
-        ctx.fillStyle = `rgba(99, 102, 241, ${(0.075 * atten).toFixed(3)})`;
+        ctx.fillStyle = `rgba(99, 102, 241, ${(0.055 * atten).toFixed(3)})`;
         ctx.strokeStyle = `rgba(79, 70, 229, ${sAlpha.toFixed(3)})`;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.7;
       } else if (tier >= 0.7) {
-        ctx.fillStyle = `rgba(56, 189, 248, ${(0.085 * atten).toFixed(3)})`;
-        ctx.strokeStyle = `rgba(79, 70, 229, ${(sAlpha * 0.96).toFixed(3)})`;
-        ctx.lineWidth = 1.5;
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.068 * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(79, 70, 229, ${(sAlpha * 0.94).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
       } else {
-        ctx.fillStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${(0.055 * atten).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${(0.045 * atten).toFixed(3)})`;
         ctx.strokeStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${sAlpha.toFixed(3)})`;
-        ctx.lineWidth = 1.3;
+        ctx.lineWidth = 1.2;
       }
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);

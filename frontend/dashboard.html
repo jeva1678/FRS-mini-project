@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/css/styles.css" />
@@ -212,7 +212,7 @@
           <div class="min-w-0">
             <h1 id="page-heading" class="truncate text-lg font-extrabold tracking-tight text-slate-900">Enroll Student</h1>
             <p id="page-subheading" class="truncate text-xs text-slate-500">
-              Add students to SQLite and prepare face samples for PCA training
+              Synced with Firebase Firestore — prepare face samples for PCA training
             </p>
           </div>
         </div>
@@ -314,7 +314,7 @@
                 </div>
 
                 <!-- Video + Overlay Canvas -->
-                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
                   <video id="enroll-video" autoplay playsinline muted class="hidden h-full w-full object-cover"></video>
                   <canvas id="enroll-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
                   <div id="enroll-camera-placeholder" class="px-6 text-center">
@@ -581,7 +581,7 @@
                 </div>
 
                 <!-- Mirrored Live Video + Unmirrored Recognition Bounding Box Overlay -->
-                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
                   <video id="attendance-video" autoplay playsinline muted class="hidden h-full w-full -scale-x-100 object-cover"></video>
                   <canvas id="attendance-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
                   <div id="camera-placeholder" class="px-6 text-center">
