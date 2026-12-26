@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FRS — Biometric Eigenface Console</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FRS" />
+  <script src="/pwa.js" defer></script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='6' fill='%230047ff'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='20' font-weight='700' font-family='monospace'%3E%CE%BB%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -44,12 +51,25 @@
         </div>
       </a>
 
-      <div
-        id="server-status-pill"
-        class="inline-flex items-center gap-2 rounded-[4px] px-2.5 py-1 font-mono-math text-[11px] font-semibold uppercase tracking-wider text-[#047857]"
-      >
-        <span id="server-status-dot" class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-        <span id="server-status-label">CHECKING</span>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          data-install-app
+          class="hidden items-center gap-1.5 rounded-[4px] border border-[#0047ff]/30 bg-white/40 px-2.5 py-1 font-mono-math text-[11px] font-semibold uppercase tracking-wider text-[#0047ff] transition hover:bg-white/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0047ff]"
+        >
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+          </svg>
+          <span>Install App</span>
+        </button>
+
+        <div
+          id="server-status-pill"
+          class="inline-flex items-center gap-2 rounded-[4px] px-2.5 py-1 font-mono-math text-[11px] font-semibold uppercase tracking-wider text-[#047857]"
+        >
+          <span id="server-status-dot" class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+          <span id="server-status-label">CHECKING</span>
+        </div>
       </div>
     </div>
 

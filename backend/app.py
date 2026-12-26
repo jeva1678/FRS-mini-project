@@ -115,6 +115,51 @@ def serve_static_asset(filename: str):
     return jsonify({"error": "Static asset not found."}), 404
 
 
+@app.get("/manifest.webmanifest")
+def serve_manifest():
+    """Serve the PWA web app manifest anonymously with the spec MIME type."""
+    return send_from_directory(
+        FRONTEND_DIR / "static",
+        "manifest.webmanifest",
+        mimetype="application/manifest+json",
+    )
+
+
+@app.get("/icons/<path:filename>")
+def serve_pwa_icon(filename: str):
+    """Serve PWA icon PNGs anonymously."""
+    return send_from_directory(
+        FRONTEND_DIR / "static" / "icons",
+        filename,
+        mimetype="image/png",
+    )
+
+
+@app.get("/sw.js")
+def serve_service_worker():
+    """Serve root-scoped PWA service worker with no-cache headers."""
+    resp = send_from_directory(
+        FRONTEND_DIR / "static",
+        "sw.js",
+        mimetype="application/javascript",
+    )
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/pwa.js")
+def serve_pwa_script():
+    """Serve shared PWA registration script anonymously."""
+    resp = send_from_directory(
+        FRONTEND_DIR / "js",
+        "pwa.js",
+        mimetype="application/javascript",
+    )
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 # ---------------------------------------------------------------------------
 # Public Pages
 # ---------------------------------------------------------------------------
