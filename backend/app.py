@@ -833,9 +833,10 @@ def api_attendance_override():
     student_id = None
     if roll_no:
         student = get_student_by_roll(roll_no)
-        if student is not None:
-            student_id = int(student["id"])
-    if student_id is None:
+        if student is None:
+            return jsonify({"error": f"Student with roll number '{roll_no}' not found."}), 404
+        student_id = int(student["id"])
+    else:
         try:
             student_id = int(raw_id)
         except (TypeError, ValueError):
@@ -1092,9 +1093,10 @@ def api_attendance_mark():
     student_id = None
     if roll_no:
         student = get_student_by_roll(roll_no)
-        if student is not None:
-            student_id = int(student["id"])
-    if student_id is None:
+        if student is None:
+            return jsonify({"error": f"Student with roll number '{roll_no}' not found."}), 404
+        student_id = int(student["id"])
+    else:
         if raw_id is None:
             return jsonify({"error": "student_id or roll_no is required."}), 400
         try:

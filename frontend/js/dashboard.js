@@ -221,42 +221,69 @@ function saveLocalAttendanceRecords(records) {
   } catch (_) {}
 }
 
+function normRoll(r) {
+  return String(r ?? "").trim().toUpperCase();
+}
+
+function attendanceAtomicKey(dateStr, rollRaw) {
+  const recDate = String(dateStr || "").trim().slice(0, 10);
+  const roll = normRoll(rollRaw);
+  if (!recDate || !roll) return "";
+  return `${recDate}_${roll}`;
+}
+
 function upsertLocalAttendanceRecords(incoming, useBrowserTimestamp = false) {
   if (!Array.isArray(incoming) || incoming.length === 0) return loadLocalAttendanceRecords();
   const existing = loadLocalAttendanceRecords();
   const byKey = new Map();
 
-  const normalize = (rec) => {
-    const roll = String(rec.roll_no || rec.roll_number || "").trim().toUpperCase();
-    const recDate = useBrowserTimestamp ? getLocalDateStr() : String(rec.date || getLocalDateStr()).trim();
-    const recTime = useBrowserTimestamp ? getLocalTimeStr() : String(rec.time || getLocalTimeStr()).trim();
+  const normalize = (rec, allowBrowserTs) => {
+    const roll = normRoll(rec?.roll_no || rec?.roll_number);
+    const rawDate = String(rec?.date || "").trim().slice(0, 10);
+    const rawTime = String(rec?.time || "").trim();
+    const recDate = allowBrowserTs ? getLocalDateStr() : rawDate;
+    const recTime = allowBrowserTs
+      ? getLocalTimeStr()
+      : rawTime && rawTime !== "—"
+        ? rawTime
+        : "";
+    if (!roll || !recDate) return null;
     return {
       ...rec,
       roll_no: roll,
       roll_number: roll,
       date: recDate,
       time: recTime,
-      status: rec.status || "Present",
+      status: rec?.status || "Present",
     };
   };
 
+  // CRITICAL: Always preserve existing records' original IST date & time
   existing.forEach((rec) => {
-    const norm = normalize(rec);
-    if (norm.roll_no && norm.date) {
-      byKey.set(`${norm.roll_no}_${norm.date}`, norm);
-    }
+    const norm = normalize(rec, false);
+    if (!norm) return;
+    const key = attendanceAtomicKey(norm.date, norm.roll_no);
+    if (key) byKey.set(key, norm);
   });
 
   incoming.forEach((rec) => {
-    const norm = normalize(rec);
-    if (norm.roll_no && norm.date) {
-      const key = `${norm.roll_no}_${norm.date}`;
-      // Enforce strictly one attendance record per student per IST day when auto-marking
-      if (useBrowserTimestamp && byKey.has(key) && String(byKey.get(key).status || "").toLowerCase() === "present") {
-        return;
-      }
-      byKey.set(key, norm);
+    const norm = normalize(rec, useBrowserTimestamp);
+    if (!norm) return;
+    const key = attendanceAtomicKey(norm.date, norm.roll_no);
+    if (!key) return;
+    const prev = byKey.get(key);
+    // Preserve original IST check-in timestamp if already marked Present
+    if (
+      prev &&
+      String(prev.status || "").toLowerCase() === "present" &&
+      String(norm.status || "").toLowerCase() === "present" &&
+      prev.time &&
+      prev.time !== "—"
+    ) {
+      if (useBrowserTimestamp) return;
+      norm.time = prev.time;
     }
+    byKey.set(key, norm);
   });
 
   const merged = Array.from(byKey.values()).sort((a, b) =>
@@ -267,9 +294,42 @@ function upsertLocalAttendanceRecords(incoming, useBrowserTimestamp = false) {
   return merged;
 }
 
+function buildPresentMapForDate(allRecords, selectedDate) {
+  const targetDate = String(selectedDate || getLocalDateStr()).trim().slice(0, 10);
+  const presentMap = new Map();
+  (Array.isArray(allRecords) ? allRecords : []).forEach((r) => {
+    const recDate = String(r?.date || "").trim().slice(0, 10);
+    const roll = normRoll(r?.roll_no || r?.roll_number);
+    const isPresent = String(r?.status || "").trim().toLowerCase() === "present";
+    if (!roll || !recDate || recDate !== targetDate || !isPresent) return;
+    if (!presentMap.has(roll)) {
+      presentMap.set(roll, {
+        ...r,
+        roll_no: roll,
+        roll_number: roll,
+        date: recDate,
+        status: "Present",
+      });
+    }
+  });
+  return presentMap;
+}
+
+function logAttendanceMarked(rec) {
+  if (!rec) return;
+  const roll = normRoll(rec.roll_no || rec.roll_number);
+  const istDate = String(rec.date || getLocalDateStr()).trim().slice(0, 10);
+  const ts = String(rec.time || getLocalTimeStr()).trim();
+  const todayPresentMap = buildPresentMapForDate(loadLocalAttendanceRecords(), istDate);
+  const totalEnrolled = (loadSyncBundle()?.students || []).length;
+  console.log(
+    `[ATTENDANCE MARKED] roll=${roll} date=${istDate} time=${ts} | Marked ${todayPresentMap.size} / ${totalEnrolled} total`
+  );
+}
+
 function getTodayLocalAttendance() {
   const today = getLocalDateStr();
-  return loadLocalAttendanceRecords().filter((r) => String(r.date) === today);
+  return Array.from(buildPresentMapForDate(loadLocalAttendanceRecords(), today).values());
 }
 
 function loadLocalEmbeddingsMap() {
@@ -2648,9 +2708,23 @@ function resetAttendanceRecognitionState(message = "Face Space: awaiting face") 
   }
 }
 
-// Multi-face spatial track buffers for 3-of-4 frame consensus
+// Multi-face spatial track buffers for 4-of-5 frame consensus & single-mark guards
 let multiFaceTracks = []; // [{ id, cx, cy, history: [{ key, result }], lastConfirmed }]
 let nextTrackId = 1;
+let markInFlight = false;
+let autoMarkCooldownUntil = 0;
+let lastAutoMarkedRoll = null;
+const AUTO_MARK_COOLDOWN_MS = 3500;
+let lastMissingEmbeddingCount = 0;
+
+function isValidDescriptor128(vec) {
+  if (!Array.isArray(vec) || vec.length !== 128) return false;
+  for (let i = 0; i < 128; i++) {
+    const n = Number(vec[i]);
+    if (!Number.isFinite(n)) return false;
+  }
+  return true;
+}
 
 const embThresholdSlider = document.getElementById("embedding-threshold-slider");
 const embThresholdValueEl = document.getElementById("embedding-threshold-value");
@@ -2672,15 +2746,16 @@ function getEnrolledEmbeddingBank() {
   const embeddingsMap = loadLocalEmbeddingsMap();
   const studentByRoll = new Map();
   students.forEach((s) => {
-    const r = String(s.roll_no || s.roll_number || "").trim().toUpperCase();
+    const r = normRoll(s.roll_no || s.roll_number);
     if (r) studentByRoll.set(r, s);
   });
 
   const bank = [];
+  const validRolls = new Set();
   Object.entries(embeddingsMap).forEach(([rollRaw, vecs]) => {
-    const roll = String(rollRaw || "").trim().toUpperCase();
+    const roll = normRoll(rollRaw);
     const validVecs = Array.isArray(vecs)
-      ? vecs.filter((v) => Array.isArray(v) && v.length === 128)
+      ? vecs.filter(isValidDescriptor128).map((v) => v.map((n) => Number(n)))
       : [];
     if (!roll || validVecs.length === 0) return;
 
@@ -2692,8 +2767,10 @@ function getEnrolledEmbeddingBank() {
     const normCentroid = window.frsFaceEngine?.l2Normalize
       ? window.frsFaceEngine.l2Normalize(centroid)
       : centroid;
+    if (!isValidDescriptor128(normCentroid)) return;
 
     const st = studentByRoll.get(roll) || {};
+    validRolls.add(roll);
     bank.push({
       roll,
       student_id: st.id ?? null,
@@ -2704,6 +2781,11 @@ function getEnrolledEmbeddingBank() {
     });
   });
 
+  lastMissingEmbeddingCount = students.reduce((count, s) => {
+    const r = normRoll(s.roll_no || s.roll_number);
+    return r && !validRolls.has(r) ? count + 1 : count;
+  }, 0);
+
   return bank;
 }
 
@@ -2712,7 +2794,7 @@ function matchEmbedding128D(descriptor, bank, targetRoll = "") {
   const cosFn = window.frsFaceEngine?.cosineSimilarity;
   const threshold = EMBEDDING_DISTANCE_THRESHOLD;
 
-  if (!distFn || !cosFn || !bank.length) {
+  if (!distFn || !cosFn || !bank.length || !isValidDescriptor128(descriptor)) {
     return {
       matched: false,
       ambiguous: false,
@@ -2727,17 +2809,40 @@ function matchEmbedding128D(descriptor, bank, targetRoll = "") {
     };
   }
 
-  const scored = bank.map((entry) => {
-    const dists = entry.vectors.map((v) => distFn(descriptor, v)).sort((a, b) => a - b);
-    const topK = Math.min(3, dists.length);
-    let topSum = 0;
-    for (let i = 0; i < topK; i++) topSum += dists[i];
-    const top3Mean = topSum / topK;
-    const dCentroid = distFn(descriptor, entry.centroid);
-    const combinedDist = 0.55 * dCentroid + 0.45 * top3Mean;
-    const cosSim = cosFn(descriptor, entry.centroid);
-    return { entry, dist: combinedDist, cos: cosSim };
-  });
+  const scored = bank
+    .map((entry) => {
+      const dists = entry.vectors
+        .map((v) => distFn(descriptor, v))
+        .filter((d) => Number.isFinite(d))
+        .sort((a, b) => a - b);
+      if (dists.length === 0) return null;
+      const topK = Math.min(3, dists.length);
+      let topSum = 0;
+      for (let i = 0; i < topK; i++) topSum += dists[i];
+      const top3Mean = topSum / topK;
+      const dCentroid = distFn(descriptor, entry.centroid);
+      if (!Number.isFinite(dCentroid)) return null;
+      const combinedDist = 0.55 * dCentroid + 0.45 * top3Mean;
+      const cosSim = cosFn(descriptor, entry.centroid);
+      if (!Number.isFinite(combinedDist) || !Number.isFinite(cosSim)) return null;
+      return { entry, dist: combinedDist, cos: cosSim };
+    })
+    .filter(Boolean);
+
+  if (scored.length === 0) {
+    return {
+      matched: false,
+      ambiguous: false,
+      roll_no: null,
+      name: "Unknown",
+      d1: 9.99,
+      d2: null,
+      cos: 0,
+      confidence: 0,
+      threshold,
+      studentsLoaded: bank.length,
+    };
+  }
 
   scored.sort((a, b) => a.dist - b.dist);
   const best = scored[0];
@@ -2851,7 +2956,12 @@ async function runAttendanceTick() {
 
     if (!extractedFaces || extractedFaces.length === 0) {
       multiFaceTracks = [];
-      resetAttendanceRecognitionState(`No clear face detected · ${bank.length} students loaded`);
+      lastAutoMarkedRoll = null;
+      const missingNote =
+        lastMissingEmbeddingCount > 0
+          ? ` · ${lastMissingEmbeddingCount} student${lastMissingEmbeddingCount === 1 ? "" : "s"} need 128-D re-enroll`
+          : "";
+      resetAttendanceRecognitionState(`No clear face detected · ${bank.length} students loaded${missingNote}`);
       return;
     }
 
@@ -2896,11 +3006,11 @@ async function runAttendanceTick() {
             : "unknown";
 
       track.history.push({ key: candidateKey, result: { ...matchRes, box } });
-      if (track.history.length > 4) {
-        track.history = track.history.slice(-4);
+      if (track.history.length > 5) {
+        track.history = track.history.slice(-5);
       }
 
-      // Require 3 out of last 4 frames to agree on the same identity
+      // Require 4 out of last 5 frames to agree on the exact same roll_number
       const counts = new Map();
       track.history.forEach((entry) => {
         counts.set(entry.key, (counts.get(entry.key) || 0) + 1);
@@ -2908,7 +3018,7 @@ async function runAttendanceTick() {
 
       let consensusKey = null;
       for (const [key, count] of counts.entries()) {
-        if (count >= 3) {
+        if (count >= 4) {
           consensusKey = key;
           break;
         }
@@ -2944,23 +3054,42 @@ async function runAttendanceTick() {
       }
 
       if (displayFace.matched && !displayFace.target_mismatch) {
-        const confirmedRoll = String(displayFace.roll_no).toUpperCase();
+        const confirmedRoll = normRoll(displayFace.roll_no);
+        if (!confirmedRoll) {
+          displayFace.matched = false;
+          displayFaces.push(displayFace);
+          continue;
+        }
         const locallyMarked = todayLocal.some(
           (r) =>
-            String(r.roll_no || r.roll_number || "").toUpperCase() === confirmedRoll &&
+            normRoll(r.roll_no || r.roll_number) === confirmedRoll &&
             String(r.status || "").toLowerCase() === "present"
         );
         if (locallyMarked) {
           displayFace.already_marked = true;
         }
 
-        if ((livenessState.verified || window.livenessVerified) && !displayFace.already_marked) {
+        const nowMs = Date.now();
+        const isStrictSingleMismatch =
+          attendanceScanMode === "single" && (!targetRoll || confirmedRoll !== targetRoll);
+        const blockedByPreviousStudent =
+          lastAutoMarkedRoll !== null && lastAutoMarkedRoll !== confirmedRoll;
+        const canAutoMark =
+          (livenessState.verified || window.livenessVerified) &&
+          !displayFace.already_marked &&
+          !isStrictSingleMismatch &&
+          !blockedByPreviousStudent &&
+          !markInFlight &&
+          nowMs >= autoMarkCooldownUntil;
+
+        if (canAutoMark) {
+          const submitRoll = attendanceScanMode === "single" ? targetRoll : confirmedRoll;
+          markInFlight = true;
           try {
             const markRes = await apiFetch("/api/attendance/mark", {
               method: "POST",
               body: JSON.stringify({
-                ...(displayFace.student_id ? { student_id: displayFace.student_id } : {}),
-                roll_no: confirmedRoll,
+                roll_no: submitRoll,
                 confidence: displayFace.confidence,
                 status: "Present",
               }),
@@ -2970,12 +3099,21 @@ async function runAttendanceTick() {
               newlyMarked.push(markRes.record);
               displayFace.marked_now = true;
               displayFace.already_marked = true;
+              autoMarkCooldownUntil = Date.now() + AUTO_MARK_COOLDOWN_MS;
+              lastAutoMarkedRoll = submitRoll;
+              // Reset liveness so another face cannot auto-mark off an already-open verified flag
+              const mode = livenessModeSelect?.value || "instant";
+              if (mode !== "instant") {
+                resetBrowserLiveness(mode, mode === "blink" ? null : "turn_left");
+              }
               if (markRes.summary) renderReviewSummary(markRes.summary);
             }
           } catch (markErr) {
             if (String(markErr.message || "").toLowerCase().includes("already")) {
               displayFace.already_marked = true;
             }
+          } finally {
+            markInFlight = false;
           }
         }
 
@@ -3013,16 +3151,21 @@ async function runAttendanceTick() {
         : primaryDisplay.verifying
           ? "Verifying"
           : "Unknown";
-      pcaTelemetryEl.textContent = `${labelName} · d1=${d1Str} | d2=${d2Str} | cos=${cosStr} | ${bank.length} students loaded`;
+      const missingNote =
+        lastMissingEmbeddingCount > 0
+          ? ` · ${lastMissingEmbeddingCount} student${lastMissingEmbeddingCount === 1 ? "" : "s"} need 128-D re-enroll`
+          : "";
+      pcaTelemetryEl.textContent = `${labelName} · d1=${d1Str} | d2=${d2Str} | cos=${cosStr} | ${bank.length} students loaded${missingNote}`;
     }
 
     if (newlyMarked.length > 0) {
-      upsertLocalAttendanceRecords(newlyMarked, true);
+      upsertLocalAttendanceRecords(newlyMarked, false);
       newlyMarked.forEach((rec) => {
-        const roll = rec.roll_no || rec.roll_number || "";
+        const roll = normRoll(rec.roll_no || rec.roll_number);
         const distVal = rec.distance;
         const distSuffix =
           distVal !== undefined && distVal !== null ? ` · d = ${Number(distVal).toFixed(2)}` : "";
+        logAttendanceMarked(rec);
         showToast(`Marked Present: ${rec.name} (${roll}) — ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`);
         appendSessionLog(
           `${rec.name} (${roll}) marked Present · ${Number(rec.confidence || 0).toFixed(1)}%${distSuffix}`,
@@ -3173,6 +3316,8 @@ stopSessionBtn?.addEventListener("click", stopAttendanceCamera);
 
 nextChallengeBtn?.addEventListener("click", async () => {
   if (!attendanceSessionToken) return;
+  lastAutoMarkedRoll = null;
+  autoMarkCooldownUntil = 0;
   const mode = livenessModeSelect?.value || "instant";
   const nextChallenge = browserLiveness.challenge === "turn_left" ? "turn_right" : "turn_left";
   const resetState = resetBrowserLiveness(mode, mode === "blink" ? null : nextChallenge);
@@ -3189,9 +3334,13 @@ function renderTodayAttendanceList(records) {
   const countLabel = document.getElementById("today-count-label");
   if (!list || !countLabel) return;
 
-  countLabel.textContent = `${records.length} entr${records.length === 1 ? "y" : "ies"} today`;
+  const uniqueToday = Array.from(
+    buildPresentMapForDate(records, getLocalDateStr()).values()
+  );
 
-  if (records.length === 0) {
+  countLabel.textContent = `${uniqueToday.length} entr${uniqueToday.length === 1 ? "y" : "ies"} today`;
+
+  if (uniqueToday.length === 0) {
     list.innerHTML = `
       <p class="rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-500">
         No attendance marked today yet.
@@ -3199,19 +3348,19 @@ function renderTodayAttendanceList(records) {
     return;
   }
 
-  list.innerHTML = records
+  list.innerHTML = uniqueToday
     .map(
       (r) => `
       <div class="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
         <div>
           <p class="text-sm font-medium text-white">${escapeHtml(r.name)}</p>
           <p class="font-mono-math text-xs text-slate-400">
-            ${escapeHtml(r.roll_no || r.roll_number)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time)}
+            ${escapeHtml(r.roll_no || r.roll_number)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time || "—")}
           </p>
         </div>
         <div class="text-right">
           <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-            ${escapeHtml(r.status)}
+            Present
           </span>
           <p class="mt-1 font-mono-math text-[10px] text-slate-400">
             ${r.confidence != null ? `${Number(r.confidence).toFixed(1)}%` : "Manual"}
@@ -3251,24 +3400,28 @@ document.getElementById("manual-attendance-form")?.addEventListener("submit", as
     return;
   }
   const selectedOpt = select.selectedOptions?.[0];
-  const rollNo = selectedOpt?.dataset?.roll || "";
+  const rollNo = normRoll(selectedOpt?.dataset?.roll);
+  if (!rollNo) {
+    showToast("Selected student is missing a valid roll number.", "error");
+    return;
+  }
   try {
     const res = await apiFetch("/api/attendance/mark", {
       method: "POST",
       body: JSON.stringify({
-        student_id: Number(select.value),
         roll_no: rollNo,
         status: "Present",
       }),
     });
     if (res.record) {
-      const recRoll = String(res.record.roll_no || res.record.roll_number || "").toUpperCase();
+      const recRoll = normRoll(res.record.roll_no || res.record.roll_number);
       const alreadyPresentToday = getTodayLocalAttendance().some(
         (r) =>
-          String(r.roll_no || r.roll_number || "").toUpperCase() === recRoll &&
-          r.status === "Present"
+          normRoll(r.roll_no || r.roll_number) === recRoll &&
+          String(r.status || "").toLowerCase() === "present"
       );
-      upsertLocalAttendanceRecords([res.record], true);
+      upsertLocalAttendanceRecords([res.record], false);
+      logAttendanceMarked(res.record);
       appendSessionLog(
         `${res.record.name} (${res.record.roll_no}) marked Present · Manual`,
         "marked"
@@ -3315,36 +3468,30 @@ function buildSingleDayRoster(allRecords, studentsList, selectedDate) {
       ? studentsList
       : (loadSyncBundle()?.students || []);
 
-  const byRoll = new Map();
-  (Array.isArray(allRecords) ? allRecords : []).forEach((r) => {
-    const recDate = String(r.date || "").slice(0, 10);
-    const roll = String(r.roll_no || r.roll_number || "").trim().toUpperCase();
-    if (recDate === selectedDate && roll) {
-      byRoll.set(roll, { ...r, roll_no: roll, date: recDate });
-    }
-  });
-
+  const presentMap = buildPresentMapForDate(allRecords, selectedDate);
   const roster = [];
   const seenRolls = new Set();
 
   students.forEach((s) => {
-    const roll = String(s.roll_no || "").trim().toUpperCase();
+    const roll = normRoll(s.roll_no || s.roll_number);
     if (!roll) return;
     seenRolls.add(roll);
-    const existing = byRoll.get(roll);
-    if (existing) {
+    const presentRec = presentMap.get(roll);
+    if (presentRec) {
       roster.push({
-        ...existing,
-        student_id: existing.student_id ?? s.id ?? "",
-        name: existing.name || s.name || roll,
-        section: existing.section || s.section || "",
-        department: existing.department || s.department || "Mathematics",
+        ...presentRec,
+        student_id: presentRec.student_id ?? s.id ?? "",
+        name: presentRec.name || s.name || roll,
+        section: presentRec.section || s.section || "",
+        department: presentRec.department || s.department || "Mathematics",
+        status: "Present",
       });
     } else {
       roster.push({
         id: "",
         student_id: s.id ?? "",
         roll_no: roll,
+        roll_number: roll,
         name: s.name || roll,
         section: s.section || "",
         department: s.department || "Mathematics",
@@ -3356,7 +3503,7 @@ function buildSingleDayRoster(allRecords, studentsList, selectedDate) {
     }
   });
 
-  byRoll.forEach((rec, roll) => {
+  presentMap.forEach((rec, roll) => {
     if (!seenRolls.has(roll)) {
       roster.push(rec);
     }
@@ -3397,16 +3544,21 @@ function filterAttendanceRecords(roster) {
 
 function computeLocalReviewSummary(allRecords, studentsList, targetDate = null) {
   const selectedDate = targetDate || getSelectedReviewDate();
-  const roster = buildSingleDayRoster(allRecords, studentsList, selectedDate);
-  const totalStudents = roster.length;
-  const presentCount = roster.filter(
-    (r) => String(r.status || "").toLowerCase() === "present"
-  ).length;
-  const absentCount = Math.max(0, totalStudents - presentCount);
-  const pct = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 1000) / 10 : 0;
+  const students =
+    Array.isArray(studentsList) && studentsList.length > 0
+      ? studentsList
+      : (loadSyncBundle()?.students || []);
+  const presentMap = buildPresentMapForDate(allRecords, selectedDate);
+  const enrolledRolls = students
+    .map((s) => normRoll(s.roll_no || s.roll_number))
+    .filter(Boolean);
+  const totalEnrolled = enrolledRolls.length;
+  const presentCount = enrolledRolls.filter((roll) => presentMap.has(roll)).length;
+  const absentCount = Math.max(0, totalEnrolled - presentCount);
+  const pct = totalEnrolled > 0 ? Math.round((presentCount / totalEnrolled) * 1000) / 10 : 0;
 
   return {
-    total_students: totalStudents,
+    total_students: totalEnrolled,
     present_count: presentCount,
     absent_count: absentCount,
     attendance_pct: pct,

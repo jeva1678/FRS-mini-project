@@ -333,21 +333,30 @@ window.frsCloud = {
 
   async saveAttendanceToCloud(record) {
     if (!record) return false;
-    const roll = String(record.roll_no || record.roll_number || "").trim().toUpperCase();
-    const recDate = String(record.date || "").trim();
+    const roll = String(record.roll_no || record.roll_number ?? "").trim().toUpperCase();
+    const recDate = String(record.date || "").trim().slice(0, 10);
     if (!roll || !recDate) return false;
 
     try {
-      const docId = `${roll}_${recDate}`;
+      const docId = `${recDate}_${roll}`;
       const docRef = doc(db, "attendance", docId);
       const nextStatus = record.status || "Present";
-      let preservedTime = record.time || "";
+      let preservedTime = record.time && record.time !== "—" ? String(record.time).trim() : "";
       try {
         const existingSnap = await getDoc(docRef);
         if (existingSnap.exists()) {
           const existingData = existingSnap.data() || {};
-          if (existingData.time && existingData.status === nextStatus) {
+          if (existingData.time && existingData.time !== "—" && existingData.status === nextStatus) {
             preservedTime = existingData.time;
+          }
+        } else {
+          // Check legacy `${roll}_${recDate}` doc ID solely to preserve original IST timestamp
+          const legacySnap = await getDoc(doc(db, "attendance", `${roll}_${recDate}`));
+          if (legacySnap.exists()) {
+            const legacyData = legacySnap.data() || {};
+            if (legacyData.time && legacyData.time !== "—" && legacyData.status === nextStatus) {
+              preservedTime = legacyData.time;
+            }
           }
         }
       } catch (_) {}
@@ -435,25 +444,37 @@ window.frsCloud = {
         }
       });
 
-      const attendance = [];
+      const attendanceByKey = new Map();
       attendanceSnap.forEach((docSnap) => {
         const d = docSnap.data() || {};
-        const roll = String(d.roll_no || d.roll_number || "").trim().toUpperCase();
-        const recDate = String(d.date || "").trim();
+        const roll = String(d.roll_no || d.roll_number ?? "").trim().toUpperCase();
+        const recDate = String(d.date || "").trim().slice(0, 10);
         if (!roll || !recDate) return;
-        attendance.push({
+        const key = `${recDate}_${roll}`;
+        const candidate = {
           roll_no: roll,
           roll_number: roll,
           name: d.name || "",
           section: d.section || "",
           date: recDate,
-          time: d.time || "",
+          time: d.time && d.time !== "—" ? String(d.time).trim() : "",
           status: d.status || "Present",
           confidence: d.confidence ?? null,
           distance: d.distance ?? null,
-        });
+        };
+        const prev = attendanceByKey.get(key);
+        if (!prev) {
+          attendanceByKey.set(key, candidate);
+        } else if (docSnap.id === key) {
+          // Prefer canonical `${date}_${roll}` doc while preserving existing check-in time
+          if (prev.time && prev.status === candidate.status) {
+            candidate.time = prev.time;
+          }
+          attendanceByKey.set(key, candidate);
+        }
       });
 
+      const attendance = Array.from(attendanceByKey.values());
       attendance.sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
 
       const existingBundle = window.loadSyncBundle?.() || {};

@@ -384,7 +384,11 @@ def set_attendance_status(
             VALUES (?, ?, ?, NULL, ?)
             ON CONFLICT(student_id, date) DO UPDATE SET
                 status = excluded.status,
-                time = excluded.time
+                time = CASE
+                    WHEN attendance.status = excluded.status AND attendance.time IS NOT NULL AND attendance.time != '' AND attendance.time != '—'
+                    THEN attendance.time
+                    ELSE excluded.time
+                END
             """,
             (student_id, target_date, now_time, clean_status),
         )
