@@ -10,7 +10,7 @@ const alertBox = document.getElementById("auth-alert");
 const switchToSignupBtn = document.getElementById("switch-to-signup-btn");
 
 const ACTIVE_TAB_CLASS =
-  "rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition";
+  "rounded-lg bg-gradient-to-r from-blue-700 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition";
 const INACTIVE_TAB_CLASS =
   "rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900";
 
@@ -23,13 +23,60 @@ function whenFrsAuthReady() {
   });
 }
 
-function showAlert(message, type = "error") {
+function showAlert(message, type = "error", title = "") {
   if (!alertBox) return;
-  alertBox.textContent = message;
-  alertBox.className =
-    type === "success"
-      ? "mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-      : "mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700";
+
+  const variants = {
+    success: {
+      box: "mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-800",
+      titleColor: "text-emerald-900",
+      icon: `<svg class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`,
+    },
+    pending: {
+      box: "mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-800",
+      titleColor: "text-amber-900",
+      icon: `<svg class="mt-0.5 h-4 w-4 shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`,
+    },
+    denied: {
+      box: "mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-800",
+      titleColor: "text-rose-900",
+      icon: `<svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" /></svg>`,
+    },
+    error: {
+      box: "mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-700",
+      titleColor: "text-rose-900",
+      icon: `<svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>`,
+    },
+  };
+
+  const v = variants[type] || variants.error;
+  alertBox.className = v.box;
+  alertBox.innerHTML = "";
+
+  const wrap = document.createElement("div");
+  wrap.className = "flex items-start gap-2.5";
+  wrap.innerHTML = v.icon;
+
+  const body = document.createElement("div");
+  body.className = "min-w-0 flex-1";
+  if (title) {
+    const heading = document.createElement("p");
+    heading.className = `font-semibold ${v.titleColor}`;
+    heading.textContent = title;
+    body.appendChild(heading);
+  }
+  const msgEl = document.createElement("p");
+  msgEl.className = title ? "mt-0.5 text-xs leading-relaxed" : "";
+  msgEl.textContent = message;
+  body.appendChild(msgEl);
+
+  wrap.appendChild(body);
+  alertBox.appendChild(wrap);
+}
+
+function setSubmitLoading(btn, labelText) {
+  if (!btn) return;
+  btn.innerHTML = `<svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path></svg><span>${labelText}</span>`;
 }
 
 function clearAlert() {
@@ -145,9 +192,20 @@ whenFrsAuthReady().then((frsAuth) => {
       if (status === "approved") {
         await frsAuth.syncBackendSession(user);
         window.location.replace(getNextParam());
+      } else if (status === "pending") {
+        await frsAuth.logout();
+        showAlert(
+          "Your teacher account is awaiting administrator verification in Firestore (teacher_access).",
+          "pending",
+          "Pending Admin Approval"
+        );
       } else {
         await frsAuth.logout();
-        showAlert("Access denied: Your email has not been approved by the administrator yet.");
+        showAlert(
+          "Your email is not authorized for faculty access. Contact the administrator if this is an error.",
+          "denied",
+          "Access Denied"
+        );
       }
     }
   });
@@ -169,7 +227,7 @@ loginForm?.addEventListener("submit", async (event) => {
 
   submitBtn.disabled = true;
   const originalLabel = submitBtn.innerHTML;
-  submitBtn.textContent = "Signing in…";
+  setSubmitLoading(submitBtn, "Signing in…");
   isSubmittingAuth = true;
 
   try {
@@ -179,7 +237,23 @@ loginForm?.addEventListener("submit", async (event) => {
     window.location.replace(getNextParam());
   } catch (err) {
     isSubmittingAuth = false;
-    showAlert(formatFirebaseAuthError(err));
+    if (err?.code === "frs/access-denied") {
+      if (err.accessStatus === "pending") {
+        showAlert(
+          "Your teacher account is awaiting administrator verification in Firestore (teacher_access).",
+          "pending",
+          "Pending Admin Approval"
+        );
+      } else {
+        showAlert(
+          "Your email is not authorized for faculty access. Contact the administrator if this is an error.",
+          "denied",
+          "Access Denied"
+        );
+      }
+    } else {
+      showAlert(formatFirebaseAuthError(err));
+    }
   } finally {
     submitBtn.disabled = false;
     submitBtn.innerHTML = originalLabel;
@@ -216,19 +290,26 @@ registerForm?.addEventListener("submit", async (event) => {
 
   submitBtn.disabled = true;
   const originalLabel = submitBtn.innerHTML;
-  submitBtn.textContent = "Submitting request…";
+  setSubmitLoading(submitBtn, "Submitting request…");
   isSubmittingAuth = true;
 
   try {
     const frsAuth = await whenFrsAuthReady();
     const res = await frsAuth.signupWithEmail(email, password, fullName);
     registerForm.reset();
-    showAlert(
-      res?.status === "approved"
-        ? "Account created! Your email was pre-approved—you can now sign in."
-        : "Access requested. Your email must be verified by the administrator before you can sign in.",
-      "success"
-    );
+    if (res?.status === "approved") {
+      showAlert(
+        "Your email was pre-approved—you can now sign in.",
+        "success",
+        "Account Created"
+      );
+    } else {
+      showAlert(
+        "Your request has been recorded in teacher_access. An administrator must approve your email before you can sign in.",
+        "pending",
+        "Pending Admin Approval"
+      );
+    }
   } catch (err) {
     showAlert(formatFirebaseAuthError(err));
   } finally {

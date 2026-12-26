@@ -34,9 +34,9 @@ const TAB_META = {
 };
 
 const ACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-left text-sm font-semibold text-white shadow-sm shadow-indigo-950/30 transition";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm shadow-blue-950/40 transition md:px-3.5 md:py-2.5";
 const INACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white md:px-3.5 md:py-2.5";
 
 let lastReviewRecords = [];
 
@@ -154,6 +154,7 @@ backdrop?.addEventListener("click", closeSidebar);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeSidebar();
+    closeManageAccessModal();
   }
 });
 window.addEventListener("resize", () => {
@@ -697,10 +698,10 @@ async function loadAccessRequestsModal() {
       const status = req.status || "pending";
       const badge =
         status === "approved"
-          ? `<span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/30">Approved</span>`
+          ? `<span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-emerald-700">Approved</span>`
           : status === "rejected"
-            ? `<span class="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-rose-300 ring-1 ring-rose-500/30">Rejected</span>`
-            : `<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-amber-300 ring-1 ring-amber-500/30">Pending</span>`;
+            ? `<span class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-rose-700">Rejected</span>`
+            : `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase text-amber-700">Pending</span>`;
 
       let actionsHtml = "";
       if (status === "pending") {
@@ -708,14 +709,14 @@ async function loadAccessRequestsModal() {
           <button
             type="button"
             data-access-approve="${escapeHtml(req.email)}"
-            class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+            class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
           >
             Approve
           </button>
           <button
             type="button"
             data-access-reject="${escapeHtml(req.email)}"
-            class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+            class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
           >
             Reject
           </button>`;
@@ -724,7 +725,7 @@ async function loadAccessRequestsModal() {
           <button
             type="button"
             data-access-revoke="${escapeHtml(req.email)}"
-            class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
+            class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100"
           >
             Revoke
           </button>`;
@@ -733,20 +734,20 @@ async function loadAccessRequestsModal() {
           <button
             type="button"
             data-access-approve="${escapeHtml(req.email)}"
-            class="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+            class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
           >
             Approve
           </button>`;
       }
 
       return `
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/75 px-4 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <p class="truncate font-mono-math text-xs font-semibold text-white">${escapeHtml(req.email)}</p>
+              <p class="truncate font-mono-math text-xs font-semibold text-slate-900">${escapeHtml(req.email)}</p>
               ${badge}
             </div>
-            ${req.name ? `<p class="mt-0.5 truncate text-[11px] text-slate-400">${escapeHtml(req.name)}</p>` : ""}
+            ${req.name ? `<p class="mt-0.5 truncate text-[11px] text-slate-500">${escapeHtml(req.name)}</p>` : ""}
           </div>
           <div class="flex items-center gap-2">${actionsHtml}</div>
         </div>`;
@@ -755,7 +756,7 @@ async function loadAccessRequestsModal() {
     const sectionsHtml = [
       `<div>
         <div class="mb-2 flex items-center justify-between">
-          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-amber-700">
             Pending Requests (${pendingList.length})
           </h3>
         </div>
@@ -763,13 +764,13 @@ async function loadAccessRequestsModal() {
           ${
             pendingList.length > 0
               ? pendingList.map(renderRow).join("")
-              : `<p class="rounded-xl border border-dashed border-slate-800 px-4 py-3 text-center text-xs text-slate-500">No pending requests.</p>`
+              : `<p class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-3 text-center text-xs text-slate-500">No pending requests.</p>`
           }
         </div>
       </div>`,
       `<div>
         <div class="mb-2 flex items-center justify-between">
-          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+          <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
             Approved Teachers (${approvedList.length})
           </h3>
         </div>
@@ -777,7 +778,7 @@ async function loadAccessRequestsModal() {
           ${
             approvedList.length > 0
               ? approvedList.map(renderRow).join("")
-              : `<p class="rounded-xl border border-dashed border-slate-800 px-4 py-3 text-center text-xs text-slate-500">No approved teachers yet.</p>`
+              : `<p class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-3 text-center text-xs text-slate-500">No approved teachers yet.</p>`
           }
         </div>
       </div>`,
@@ -787,7 +788,7 @@ async function loadAccessRequestsModal() {
       sectionsHtml.push(`
         <div>
           <div class="mb-2 flex items-center justify-between">
-            <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+            <h3 class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-rose-700">
               Rejected (${rejectedList.length})
             </h3>
           </div>
@@ -1192,7 +1193,7 @@ async function requestMobileCameraStream() {
 
   try {
     return await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user" },
+      video: { facingMode: currentFacingMode },
       audio: false,
     });
   } catch (err) {
@@ -1204,6 +1205,13 @@ async function requestMobileCameraStream() {
     }
     throw err;
   }
+}
+
+let currentFacingMode = "user";
+
+function syncVideoMirrorState() {
+  const isFront = currentFacingMode === "user";
+  attendanceVideo?.classList.toggle("-scale-x-100", isFront);
 }
 
 function formatCameraErrorInfo(err) {
@@ -1333,6 +1341,24 @@ function stopEnrollCamera() {
 
 enrollStartCamBtn?.addEventListener("click", startEnrollCamera);
 enrollStopCamBtn?.addEventListener("click", stopEnrollCamera);
+document.getElementById("enroll-flip-cam-btn")?.addEventListener("click", async () => {
+  currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+  syncVideoMirrorState();
+  showToast(`Camera switched to ${currentFacingMode === "user" ? "Front" : "Back"}`);
+  if (enrollCameraStream) {
+    stopEnrollCamera();
+    await startEnrollCamera();
+  }
+});
+document.getElementById("attendance-flip-cam-btn")?.addEventListener("click", async () => {
+  currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+  syncVideoMirrorState();
+  showToast(`Camera switched to ${currentFacingMode === "user" ? "Front" : "Back"}`);
+  if (attendanceCameraStream) {
+    stopAttendanceCamera();
+    await startAttendanceSession();
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Two-Step Enrollment Workflow
@@ -2227,8 +2253,8 @@ function renderVoiceToggle() {
   iconOn?.classList.toggle("hidden", !enabled);
   iconOff?.classList.toggle("hidden", enabled);
   btn.className = enabled
-    ? "inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
-    : "inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:bg-slate-800 hover:text-slate-200";
+    ? "inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+    : "inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900";
 }
 
 function speakAttendanceConfirmation(studentName) {
@@ -2596,12 +2622,12 @@ function setAttendanceScanMode(mode) {
   const isAuto = attendanceScanMode === "auto";
   if (modeAutoBtn) {
     modeAutoBtn.className = isAuto
-      ? "btn-primary-text rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
       : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
   }
   if (modeSingleBtn) {
     modeSingleBtn.className = !isAuto
-      ? "btn-primary-text rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
       : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
   }
   singleStudentPicker?.classList.toggle("hidden", isAuto);
