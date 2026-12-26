@@ -244,10 +244,10 @@ function upsertLocalAttendanceRecords(incoming, useBrowserTimestamp = false) {
     const recDate = allowBrowserTs ? getLocalDateStr() : rawDate;
     const recTime = allowBrowserTs
       ? getLocalTimeStr()
-      : rawTime && rawTime !== "—"
+      : rawTime && rawTime !== "—" && rawTime !== "--"
         ? rawTime
-        : "";
-    if (!roll || !recDate) return null;
+        : "--";
+    if (!roll || !/^\d{4}-\d{2}-\d{2}$/.test(recDate)) return null;
     return {
       ...rec,
       roll_no: roll,
@@ -550,8 +550,15 @@ function renderSidebarTeacherFromFirebase(user) {
   if (nameEl) nameEl.textContent = displayName;
   if (metaEl) metaEl.textContent = email || "@teacher";
   if (adminWrap) {
-    const isAdmin = Boolean(window.frsAuth?.isAdminEmail?.(email));
-    adminWrap.classList.toggle("hidden", !isAdmin);
+    const syncAdmin = Boolean(window.frsAuth?.isAdminEmail?.(email));
+    adminWrap.classList.toggle("hidden", !syncAdmin);
+    if (!syncAdmin && email && window.frsAuth?.isAdminUser) {
+      window.frsAuth.isAdminUser(email).then((isFirestoreAdmin) => {
+        if (isFirestoreAdmin) {
+          adminWrap.classList.remove("hidden");
+        }
+      });
+    }
   }
 }
 
@@ -607,6 +614,17 @@ async function loadTeacherProfile() {
     document.getElementById("teacher-meta").textContent = emailOrUser.includes("@")
       ? emailOrUser
       : `@${teacher.username} · ${teacher.department}`;
+    const adminWrap = document.getElementById("admin-manage-access-wrap");
+    if (adminWrap && emailOrUser.includes("@")) {
+      const isSyncAdmin = Boolean(window.frsAuth?.isAdminEmail?.(emailOrUser));
+      if (isSyncAdmin) {
+        adminWrap.classList.remove("hidden");
+      } else if (window.frsAuth?.isAdminUser) {
+        window.frsAuth.isAdminUser(emailOrUser).then((isFirestoreAdmin) => {
+          adminWrap.classList.toggle("hidden", !isFirestoreAdmin);
+        });
+      }
+    }
   } catch {
     // apiFetch already redirects on 401
   }
@@ -3355,7 +3373,7 @@ function renderTodayAttendanceList(records) {
         <div>
           <p class="text-sm font-medium text-white">${escapeHtml(r.name)}</p>
           <p class="font-mono-math text-xs text-slate-400">
-            ${escapeHtml(r.roll_no || r.roll_number)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time || "—")}
+            ${escapeHtml(r.roll_no || r.roll_number)}${r.section ? ` · ${escapeHtml(r.section)}` : ""} · ${escapeHtml(r.time && r.time !== "—" ? r.time : "--")}
           </p>
         </div>
         <div class="text-right">

@@ -67,6 +67,22 @@ async function syncBackendSession(user) {
   }
 }
 
+async function isAdminUserImpl(email) {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return false;
+  if (isAdminEmail(normalized)) return true;
+
+  try {
+    const snap = await getDoc(doc(db, "teacher_access", normalized));
+    if (!snap.exists()) return false;
+    const data = snap.data() || {};
+    return String(data.role || "").trim().toLowerCase() === "admin" || data.isAdmin === true;
+  } catch (err) {
+    console.warn("Firestore isAdminUser check failed:", err);
+    return false;
+  }
+}
+
 async function checkTeacherAccessImpl(email) {
   const normalized = normalizeEmail(email);
   if (!normalized) return "none";
@@ -182,6 +198,7 @@ window.frsAuth = {
   },
   ADMIN_EMAIL,
   isAdminEmail,
+  isAdminUser: isAdminUserImpl,
   checkTeacherAccess: checkTeacherAccessImpl,
   requestTeacherAccess: requestTeacherAccessImpl,
   async getAllAccessRequests() {
@@ -333,29 +350,41 @@ window.frsCloud = {
 
   async saveAttendanceToCloud(record) {
     if (!record) return false;
-    const roll = String(record.roll_no || record.roll_number ?? "").trim().toUpperCase();
+    const roll = String(record.roll_no || record.roll_number || "").trim().toUpperCase();
     const recDate = String(record.date || "").trim().slice(0, 10);
-    if (!roll || !recDate) return false;
+    if (!roll || !/^\d{4}-\d{2}-\d{2}$/.test(recDate)) return false;
 
     try {
       const docId = `${recDate}_${roll}`;
       const docRef = doc(db, "attendance", docId);
       const nextStatus = record.status || "Present";
-      let preservedTime = record.time && record.time !== "—" ? String(record.time).trim() : "";
+      const rawTime = String(record.time || "").trim();
+      let preservedTime = rawTime && rawTime !== "—" && rawTime !== "--" ? rawTime : "--";
+      let preservedConfidence = record.confidence ?? null;
       try {
         const existingSnap = await getDoc(docRef);
         if (existingSnap.exists()) {
           const existingData = existingSnap.data() || {};
-          if (existingData.time && existingData.time !== "—" && existingData.status === nextStatus) {
-            preservedTime = existingData.time;
+          if (existingData.status === nextStatus) {
+            if (existingData.time && existingData.time !== "—" && existingData.time !== "--") {
+              preservedTime = existingData.time;
+            }
+            if (existingData.confidence !== undefined && existingData.confidence !== null) {
+              preservedConfidence = existingData.confidence;
+            }
           }
         } else {
-          // Check legacy `${roll}_${recDate}` doc ID solely to preserve original IST timestamp
+          // Check legacy `${roll}_${recDate}` doc ID solely to preserve original IST timestamp & confidence
           const legacySnap = await getDoc(doc(db, "attendance", `${roll}_${recDate}`));
           if (legacySnap.exists()) {
             const legacyData = legacySnap.data() || {};
-            if (legacyData.time && legacyData.time !== "—" && legacyData.status === nextStatus) {
-              preservedTime = legacyData.time;
+            if (legacyData.status === nextStatus) {
+              if (legacyData.time && legacyData.time !== "—" && legacyData.time !== "--") {
+                preservedTime = legacyData.time;
+              }
+              if (legacyData.confidence !== undefined && legacyData.confidence !== null) {
+                preservedConfidence = legacyData.confidence;
+              }
             }
           }
         }
@@ -371,7 +400,7 @@ window.frsCloud = {
           date: recDate,
           time: preservedTime,
           status: nextStatus,
-          confidence: record.confidence ?? null,
+          confidence: preservedConfidence,
           distance: record.distance ?? null,
           updated_at: new Date().toISOString(),
         },
@@ -447,7 +476,7 @@ window.frsCloud = {
       const attendanceByKey = new Map();
       attendanceSnap.forEach((docSnap) => {
         const d = docSnap.data() || {};
-        const roll = String(d.roll_no || d.roll_number ?? "").trim().toUpperCase();
+        const roll = String(d.roll_no || d.roll_number || "").trim().toUpperCase();
         const recDate = String(d.date || "").trim().slice(0, 10);
         if (!roll || !recDate) return;
         const key = `${recDate}_${roll}`;

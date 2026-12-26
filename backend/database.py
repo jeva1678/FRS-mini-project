@@ -511,10 +511,15 @@ def restore_attendance_records(records: list[dict[str, Any]]) -> int:
             student_id = roll_to_id.get(roll_upper)
             if student_id is None:
                 continue
-            rec_date = str(rec.get("date", "")).strip()
-            rec_time = str(rec.get("time", "")).strip() or "00:00:00"
+            rec_date = str(rec.get("date", "")).strip()[:10]
+            try:
+                datetime.strptime(rec_date, "%Y-%m-%d")
+            except ValueError:
+                continue
+            raw_time = str(rec.get("time", "")).strip()
+            rec_time = raw_time if raw_time and raw_time not in ("—", "--") else "--"
             status = str(rec.get("status", "Present")).strip()
-            if not rec_date or status not in ("Present", "Absent"):
+            if status not in ("Present", "Absent"):
                 continue
             conf = rec.get("confidence")
             conf_val = float(conf) if conf is not None else None
