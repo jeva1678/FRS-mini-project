@@ -42,11 +42,11 @@
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // 3-tier depth configuration
+  // 3-tier depth configuration (richer resting opacity for frosted-glass refraction)
   const DEPTH_TIERS = [
-    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.12 },
-    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.20 },
-    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.28 },
+    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.24 },
+    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.25 },
+    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.26 },
   ];
 
   const CELL_SIZE = 94;
@@ -68,11 +68,11 @@
   const ENERGY_RISE_RATE = 13;
   const ENERGY_DECAY_RATE = 4.4;
 
-  // Palette: slate-blue -> #1d4ed8 -> #4f46e5
-  const IDLE_R = 148;
-  const IDLE_G = 163;
-  const IDLE_B = 184;
-  const IDLE_FILL_ALPHA = 0.035;
+  // Palette: richer slate / indigo resting circles -> #1d4ed8 -> #4f46e5 active
+  const IDLE_R = 71;
+  const IDLE_G = 85;
+  const IDLE_B = 105;
+  const IDLE_FILL_ALPHA = 0.04;
 
   const MID_R = 29;
   const MID_G = 78;
@@ -111,14 +111,9 @@
   let lastTime = 0;
   let elapsed = 0;
 
-  function heroAttenuation(x, y) {
-    if (!isLandingPage) return 1;
-    const dx = (x - width * 0.5) / Math.max(170, Math.min(350, width * 0.35));
-    const dy = (y - height * 0.52) / Math.max(125, Math.min(230, height * 0.25));
-    const r2 = dx * dx + dy * dy;
-    if (r2 >= 1.45) return 1;
-    const t = Math.max(0, Math.min(1, r2 / 1.45));
-    return 0.58 + 0.42 * t;
+  function heroAttenuation() {
+    // Keep circles visible directly behind the translucent acrylic hero glass
+    return 1;
   }
 
   function buildCircles() {
@@ -415,7 +410,7 @@
 
     const activeIndices = [];
 
-    // 1. Resting circles (quiet, 3-tier opacity, hero-attenuated)
+    // 1. Resting circles (richer slate/indigo strokes + soft tinted fills for glass refraction)
     for (let i = 0; i < cCount; i += 1) {
       const e = cEnergy[i];
       if (e > 0.015 || cClose[i] > 0.015) {
@@ -425,11 +420,20 @@
       const x = cX[i];
       const y = cY[i];
       const r = cRadius[i];
+      const tier = cDepthTier[i];
       const atten = heroAttenuation(x, y);
       const sAlpha = cBaseStrokeAlpha[i] * atten;
 
-      ctx.fillStyle = `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${(IDLE_FILL_ALPHA * atten).toFixed(3)})`;
-      ctx.strokeStyle = `rgba(${IDLE_R},${IDLE_G},${IDLE_B},${sAlpha.toFixed(3)})`;
+      if (tier >= 1.0) {
+        ctx.fillStyle = `rgba(99, 102, 241, ${(0.05 * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(79, 70, 229, ${sAlpha.toFixed(3)})`;
+      } else if (tier >= 0.7) {
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.055 * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(79, 70, 229, ${(sAlpha * 0.92).toFixed(3)})`;
+      } else {
+        ctx.fillStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${(IDLE_FILL_ALPHA * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${sAlpha.toFixed(3)})`;
+      }
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);

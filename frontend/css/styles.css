@@ -60,6 +60,11 @@
     --surface-glass-hero: #f8fafc;
     --surface-glass-header: #ffffff;
   }
+
+  .frs-glass-hero,
+  .frs-acrylic-nav {
+    background: rgba(255, 255, 255, 0.88);
+  }
 }
 
 html {
@@ -197,21 +202,92 @@ a.frs-btn-primary:active {
   -webkit-backdrop-filter: none !important;
 }
 
+/* Soft Atmospheric Base for Landing Page ('/') */
+.frs-landing-bg {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(circle at 50% 48%, rgba(99, 102, 241, 0.08) 0%, transparent 46%),
+    radial-gradient(circle at 86% 14%, rgba(79, 70, 229, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 14% 86%, rgba(14, 165, 233, 0.12) 0%, transparent 44%);
+  background-attachment: fixed;
+}
+
+.frs-acrylic-nav {
+  background: rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 8px 28px rgba(30, 41, 59, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
 /* Hybrid Frosted-Glass Entry Views & Modal Chrome */
 .frs-glass-hero {
-  background: var(--surface-glass-hero);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.18));
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 20px 50px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+}
+
+.frs-btn-sheen {
+  position: relative;
+  overflow: hidden;
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+.frs-btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40% -25%;
+  background: linear-gradient(
+    115deg,
+    transparent 36%,
+    rgba(255, 255, 255, 0.32) 48%,
+    rgba(255, 255, 255, 0.08) 54%,
+    transparent 64%
+  );
+  transform: translateX(-110%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.frs-btn-sheen:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+}
+
+.frs-btn-sheen:hover:not(:disabled)::after {
+  transform: translateX(110%);
+}
+
+.frs-btn-sheen:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.frs-dept-pill {
+  background: rgba(79, 70, 229, 0.09);
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.frs-micro-pill {
+  background: rgba(255, 255, 255, 0.34);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 10px rgba(30, 41, 59, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.frs-login-input {
+  background-color: rgba(255, 255, 255, 0.86);
 }
 
 .frs-glass-login {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-elevated);
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 20px 50px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
 }
 
 .frs-modal-backdrop {
