@@ -38,12 +38,28 @@
   --status-absent-fg: #be123c;
   --status-absent-bd: #fecdd3;
 
+  /* Hybrid Transparent / Solid Surface System */
+  --surface-glass-hero: rgba(255, 255, 255, 0.78);
+  --surface-glass-header: rgba(255, 255, 255, 0.90);
+  --surface-glass-hud: rgba(15, 23, 42, 0.74);
+  --surface-solid: #ffffff;
+  --border-glass: rgba(148, 163, 184, 0.28);
+  --border-solid: #e2e8f0;
+  --sidebar-solid: #0b1120;
+
   /* Typography & Radii */
   --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --radius-card: 16px;
   --radius-control: 12px;
   --radius-pill: 9999px;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --surface-glass-hero: #f8fafc;
+    --surface-glass-header: #ffffff;
+  }
 }
 
 html {
@@ -96,7 +112,9 @@ a.frs-btn-primary:active {
 #attendance-overlay,
 #lab-original-canvas,
 #lab-transformed-canvas,
-#lab-eigenvalues-chart {
+#lab-eigenvalues-chart,
+#lab-eigenfaces-gallery,
+.frs-glass-hud {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   filter: none !important;
@@ -131,15 +149,15 @@ a.frs-btn-primary:active {
 
 /* Shared Design System Components */
 .frs-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  background-color: var(--surface-solid);
+  border: 1px solid var(--border-solid);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
 .frs-card-elevated {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  background-color: var(--surface-solid);
+  border: 1px solid var(--border-solid);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-elevated);
 }
@@ -162,7 +180,50 @@ a.frs-btn-primary:active {
 }
 
 .frs-sidebar-surface {
-  background: linear-gradient(180deg, var(--bg-sidebar-start) 0%, var(--bg-sidebar-end) 100%);
+  background: var(--sidebar-solid);
+}
+
+.frs-glass-header {
+  background: var(--surface-glass-header);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--border-solid);
+}
+
+.frs-glass-hud {
+  background: var(--surface-glass-hud);
+  color: #ffffff;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Hybrid Frosted-Glass Entry Views & Modal Chrome */
+.frs-glass-hero {
+  background: var(--surface-glass-hero);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-elevated);
+}
+
+.frs-glass-login {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-elevated);
+}
+
+.frs-modal-backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.frs-modal-panel {
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid var(--border-solid);
+  box-shadow: var(--shadow-elevated);
 }
 
 /* Crisp pixelated rendering for 100x100 matrices & Eigenfaces on projectors */
@@ -199,8 +260,9 @@ a:hover > .frs-logo-wrap {
 #dashboard-main .bg-slate-900\/75,
 #dashboard-main .bg-slate-900\/60,
 #dashboard-main .bg-slate-900\/90 {
-  background-color: rgba(255, 255, 255, 0.96) !important;
-  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  background-color: var(--surface-solid) !important;
+  border-color: var(--border-solid) !important;
+  box-shadow: var(--shadow-card);
 }
 
 #dashboard-main .bg-slate-950\/80,
