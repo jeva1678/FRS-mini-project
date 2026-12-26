@@ -62,6 +62,7 @@
   }
 
   .frs-glass-hero,
+  .frs-glass-login,
   .frs-acrylic-nav {
     background: rgba(255, 255, 255, 0.88);
   }
@@ -213,20 +214,44 @@ a.frs-btn-primary:active {
 }
 
 .frs-acrylic-nav {
-  background: rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow: 0 8px 28px rgba(30, 41, 59, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03));
+  backdrop-filter: blur(3px) saturate(140%);
+  -webkit-backdrop-filter: blur(3px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow:
+    0 12px 32px rgba(30, 41, 59, 0.09),
+    0 0 0 1px rgba(148, 163, 184, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(99, 102, 241, 0.14);
 }
 
-/* Hybrid Frosted-Glass Entry Views & Modal Chrome */
+/* Clear Liquid-Glass Hero Card */
 .frs-glass-hero {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.18));
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 20px 50px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.09) 100%);
+  backdrop-filter: blur(3px) saturate(140%);
+  -webkit-backdrop-filter: blur(3px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 24px 54px -12px rgba(30, 41, 59, 0.14),
+    0 0 0 1px rgba(148, 163, 184, 0.22),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.98),
+    inset -1px -1px 2px rgba(99, 102, 241, 0.18);
+}
+
+.frs-glass-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 30%, transparent 55%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.frs-glass-hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 .frs-btn-sheen {
@@ -263,31 +288,64 @@ a.frs-btn-primary:active {
   transform: scale(0.98);
 }
 
+/* Crystal-Clear Glass Pills (no heavy nested blur inside hero) */
 .frs-dept-pill {
-  background: rgba(79, 70, 229, 0.09);
-  border: 1px solid rgba(79, 70, 229, 0.22);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(79, 70, 229, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 4px 12px rgba(30, 41, 59, 0.06),
+    0 0 0 1px rgba(148, 163, 184, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .frs-micro-pill {
-  background: rgba(255, 255, 255, 0.34);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: 0 2px 10px rgba(30, 41, 59, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 4px 12px rgba(30, 41, 59, 0.06),
+    0 0 0 1px rgba(148, 163, 184, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+#server-status-pill {
+  background: rgba(16, 185, 129, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow:
+    0 4px 12px rgba(30, 41, 59, 0.06),
+    0 0 0 1px rgba(148, 163, 184, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
 }
 
 .frs-login-input {
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: rgba(255, 255, 255, 0.65);
 }
 
 .frs-glass-login {
-  background: rgba(255, 255, 255, 0.48);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 20px 50px rgba(30, 41, 59, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(3px) saturate(140%);
+  -webkit-backdrop-filter: blur(3px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow:
+    0 24px 54px -12px rgba(30, 41, 59, 0.14),
+    0 0 0 1px rgba(148, 163, 184, 0.22),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.96),
+    inset -1px -1px 2px rgba(99, 102, 241, 0.16);
+}
+
+.frs-glass-login::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 30%, transparent 55%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.frs-glass-login > * {
+  position: relative;
+  z-index: 1;
 }
 
 .frs-modal-backdrop {
