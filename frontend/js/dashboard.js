@@ -38,13 +38,9 @@ const TAB_META = {
 };
 
 const ACTIVE_NAV_CLASS =
-  "sidebar-tab flex h-full items-center gap-2 border-b-2 border-[#0047ff] px-3.5 text-xs font-semibold tracking-tight text-[#0b0f19] transition";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm shadow-blue-950/40 transition md:px-3.5 md:py-2.5";
 const INACTIVE_NAV_CLASS =
-  "sidebar-tab flex h-full items-center gap-2 border-b-2 border-transparent px-3.5 text-xs font-semibold tracking-tight text-slate-500 transition hover:text-[#0b0f19]";
-const MOBILE_ACTIVE_TAB_CLASS =
-  "mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 border-t-2 border-[#0047ff] text-[10px] font-bold text-[#0047ff] transition";
-const MOBILE_INACTIVE_TAB_CLASS =
-  "mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 border-t-2 border-transparent text-[10px] font-semibold text-slate-500 transition hover:text-[#0b0f19]";
+  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white md:px-3.5 md:py-2.5";
 
 let lastReviewRecords = [];
 
@@ -513,11 +509,6 @@ function activateTab(tabKey) {
     btn.className = isActive ? ACTIVE_NAV_CLASS : INACTIVE_NAV_CLASS;
   });
 
-  document.querySelectorAll(".mobile-tab").forEach((btn) => {
-    const isActive = btn.dataset.tab === key;
-    btn.className = isActive ? MOBILE_ACTIVE_TAB_CLASS : MOBILE_INACTIVE_TAB_CLASS;
-  });
-
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("hidden", panel.id !== `panel-${key}`);
   });
@@ -560,7 +551,7 @@ function activateTab(tabKey) {
   }
 }
 
-document.querySelectorAll(".sidebar-tab, .mobile-tab").forEach((btn) => {
+document.querySelectorAll(".sidebar-tab").forEach((btn) => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
 
@@ -2757,13 +2748,13 @@ function setAttendanceScanMode(mode) {
   const isAuto = attendanceScanMode === "auto";
   if (modeAutoBtn) {
     modeAutoBtn.className = isAuto
-      ? "rounded-[4px] bg-[#0047ff] px-3 py-1.5 text-xs font-semibold text-white transition"
-      : "rounded-[4px] px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-[#0b0f19]";
+      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
   }
   if (modeSingleBtn) {
     modeSingleBtn.className = !isAuto
-      ? "rounded-[4px] bg-[#0047ff] px-3 py-1.5 text-xs font-semibold text-white transition"
-      : "rounded-[4px] px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-[#0b0f19]";
+      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
   }
   singleStudentPicker?.classList.toggle("hidden", isAuto);
 }

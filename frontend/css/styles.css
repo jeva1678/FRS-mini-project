@@ -112,6 +112,14 @@ body {
   overflow-x: hidden;
 }
 
+#dashboard-main h1,
+#dashboard-main h2,
+#dashboard-main h3,
+#page-heading,
+#manage-access-title {
+  font-family: var(--font-display);
+}
+
 /* Accessible focus-visible rings & crisp press feedback */
 button:focus-visible,
 a:focus-visible,
@@ -188,32 +196,30 @@ a.frs-btn-primary:active {
 
 /* Shared Design System Components */
 .frs-card {
-  background-color: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  box-shadow: none;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
 }
 
 .frs-card-elevated {
-  background-color: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-elevated);
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
 }
 
 .frs-btn-primary {
-  background-color: var(--cobalt);
-  background-image: none;
+  background-image: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 100%);
   color: #ffffff;
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  transition: background-color 140ms ease, transform 140ms ease;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px -2px rgba(29, 78, 216, 0.32);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
 }
 
 .frs-btn-primary:hover:not(:disabled) {
-  background-color: var(--cobalt-hover);
-  filter: none;
-  box-shadow: none;
+  filter: brightness(1.06);
+  box-shadow: 0 8px 20px -4px rgba(79, 70, 229, 0.4);
 }
 
 /* Matte Obsidian Optical Viewfinder with 14px Corner Crosshair L-Ticks */
@@ -245,6 +251,7 @@ a.frs-btn-primary:active {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
+/* Keep classic rounded radii on dashboard cards */
 .frs-fig-plate {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -252,14 +259,6 @@ a.frs-btn-primary:active {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--cobalt);
-}
-
-/* Sharpen legacy rounded-2xl / rounded-xl inside #dashboard-main to crisp instrument radii */
-#dashboard-main .rounded-2xl {
-  border-radius: var(--radius-md) !important;
-}
-#dashboard-main .rounded-xl {
-  border-radius: var(--radius-sm) !important;
 }
 
 .frs-btn-primary:active:not(:disabled) {

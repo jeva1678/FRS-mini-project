@@ -10,9 +10,9 @@ const alertBox = document.getElementById("auth-alert");
 const switchToSignupBtn = document.getElementById("switch-to-signup-btn");
 
 const ACTIVE_TAB_CLASS =
-  "rounded-[4px] bg-[#0047ff] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white transition";
+  "rounded-lg bg-gradient-to-r from-blue-700 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition";
 const INACTIVE_TAB_CLASS =
-  "rounded-[4px] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-600 transition hover:text-[#0b0f19]";
+  "rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900";
 
 let isSubmittingAuth = false;
 
