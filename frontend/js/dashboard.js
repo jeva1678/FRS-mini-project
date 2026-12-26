@@ -16,27 +16,35 @@ const EMBEDDING_MARGIN_MIN = 0.06;
 
 const TAB_META = {
   enroll: {
+    code: "01 // ENROLLMENT",
     title: "Enroll Student",
     subtitle: "Capture 15 multi-pose face samples & 128-D embeddings, then auto-retrain PCA",
   },
   attendance: {
+    code: "02 // LIVE RECOGNITION",
     title: "Take Attendance",
     subtitle: "Live webcam preview and today's attendance verification log",
   },
   review: {
+    code: "03 // SINGLE-DAY LEDGER",
     title: "Review Attendance",
     subtitle: "Filter, inspect, and export historical attendance records",
   },
   "math-lab": {
+    code: "04 // EIGENFACES LAB",
     title: "Math Lab (Eigenfaces)",
     subtitle: "PCA / SVD formulation, hyperparameters, and math-stack diagnostics",
   },
 };
 
 const ACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-2 text-left text-sm font-semibold text-white shadow-sm shadow-blue-950/40 transition md:px-3.5 md:py-2.5";
+  "sidebar-tab flex h-full items-center gap-2 border-b-2 border-[#0047ff] px-3.5 text-xs font-semibold tracking-tight text-[#0b0f19] transition";
 const INACTIVE_NAV_CLASS =
-  "sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white md:px-3.5 md:py-2.5";
+  "sidebar-tab flex h-full items-center gap-2 border-b-2 border-transparent px-3.5 text-xs font-semibold tracking-tight text-slate-500 transition hover:text-[#0b0f19]";
+const MOBILE_ACTIVE_TAB_CLASS =
+  "mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 border-t-2 border-[#0047ff] text-[10px] font-bold text-[#0047ff] transition";
+const MOBILE_INACTIVE_TAB_CLASS =
+  "mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 border-t-2 border-transparent text-[10px] font-semibold text-slate-500 transition hover:text-[#0b0f19]";
 
 let lastReviewRecords = [];
 
@@ -151,9 +159,38 @@ function toggleSidebar() {
 document.getElementById("open-sidebar-btn")?.addEventListener("click", toggleSidebar);
 document.getElementById("close-sidebar-btn")?.addEventListener("click", closeSidebar);
 backdrop?.addEventListener("click", closeSidebar);
+const accountMenuBtn = document.getElementById("account-menu-btn");
+const accountPopover = document.getElementById("account-popover");
+
+function closeAccountPopover() {
+  accountPopover?.classList.add("hidden");
+  accountMenuBtn?.setAttribute("aria-expanded", "false");
+}
+
+function toggleAccountPopover(event) {
+  event?.stopPropagation();
+  if (!accountPopover) return;
+  const isHidden = accountPopover.classList.contains("hidden");
+  accountPopover.classList.toggle("hidden", !isHidden);
+  accountMenuBtn?.setAttribute("aria-expanded", String(isHidden));
+}
+
+accountMenuBtn?.addEventListener("click", toggleAccountPopover);
+document.addEventListener("click", (event) => {
+  if (
+    accountPopover &&
+    !accountPopover.classList.contains("hidden") &&
+    !accountPopover.contains(event.target) &&
+    !accountMenuBtn?.contains(event.target)
+  ) {
+    closeAccountPopover();
+  }
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeSidebar();
+    closeAccountPopover();
     closeManageAccessModal();
   }
 });
@@ -466,12 +503,19 @@ function activateTab(tabKey) {
   const key = TAB_META[tabKey] ? tabKey : "enroll";
   const meta = TAB_META[key];
 
+  const codeEl = document.getElementById("page-section-code");
+  if (codeEl && meta.code) codeEl.textContent = meta.code;
   document.getElementById("page-heading").textContent = meta.title;
   document.getElementById("page-subheading").textContent = meta.subtitle;
 
   document.querySelectorAll(".sidebar-tab").forEach((btn) => {
     const isActive = btn.dataset.tab === key;
     btn.className = isActive ? ACTIVE_NAV_CLASS : INACTIVE_NAV_CLASS;
+  });
+
+  document.querySelectorAll(".mobile-tab").forEach((btn) => {
+    const isActive = btn.dataset.tab === key;
+    btn.className = isActive ? MOBILE_ACTIVE_TAB_CLASS : MOBILE_INACTIVE_TAB_CLASS;
   });
 
   document.querySelectorAll(".tab-panel").forEach((panel) => {
@@ -482,6 +526,7 @@ function activateTab(tabKey) {
     history.replaceState(null, "", `#${key}`);
   }
   closeSidebar();
+  closeAccountPopover();
 
   // Release inactive tab cameras
   if (key !== "enroll") stopEnrollCamera();
@@ -515,7 +560,7 @@ function activateTab(tabKey) {
   }
 }
 
-document.querySelectorAll(".sidebar-tab").forEach((btn) => {
+document.querySelectorAll(".sidebar-tab, .mobile-tab").forEach((btn) => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
 
@@ -545,10 +590,12 @@ function renderSidebarTeacherFromFirebase(user) {
   const avatarEl = document.getElementById("teacher-avatar");
   const nameEl = document.getElementById("teacher-name");
   const metaEl = document.getElementById("teacher-meta");
+  const handleEl = document.getElementById("teacher-handle");
   const adminWrap = document.getElementById("admin-manage-access-wrap");
   if (avatarEl) avatarEl.textContent = initials || "T";
   if (nameEl) nameEl.textContent = displayName;
   if (metaEl) metaEl.textContent = email || "@teacher";
+  if (handleEl) handleEl.textContent = email ? email.split("@")[0] : displayName;
   if (adminWrap) {
     const syncAdmin = Boolean(window.frsAuth?.isAdminEmail?.(email));
     adminWrap.classList.toggle("hidden", !syncAdmin);
@@ -614,6 +661,12 @@ async function loadTeacherProfile() {
     document.getElementById("teacher-meta").textContent = emailOrUser.includes("@")
       ? emailOrUser
       : `@${teacher.username} · ${teacher.department}`;
+    const handleEl = document.getElementById("teacher-handle");
+    if (handleEl) {
+      handleEl.textContent = emailOrUser.includes("@")
+        ? emailOrUser.split("@")[0]
+        : teacher.username || teacher.full_name || "teacher";
+    }
     const adminWrap = document.getElementById("admin-manage-access-wrap");
     if (adminWrap && emailOrUser.includes("@")) {
       const isSyncAdmin = Boolean(window.frsAuth?.isAdminEmail?.(emailOrUser));
@@ -913,6 +966,7 @@ async function loadAccessRequestsModal() {
 }
 
 function openManageAccessModal() {
+  closeAccountPopover();
   const modal = document.getElementById("manage-access-modal");
   if (!modal) return;
   modal.classList.remove("hidden");
@@ -2700,13 +2754,13 @@ function setAttendanceScanMode(mode) {
   const isAuto = attendanceScanMode === "auto";
   if (modeAutoBtn) {
     modeAutoBtn.className = isAuto
-      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
-      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
+      ? "rounded-[4px] bg-[#0047ff] px-3 py-1.5 text-xs font-semibold text-white transition"
+      : "rounded-[4px] px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-[#0b0f19]";
   }
   if (modeSingleBtn) {
     modeSingleBtn.className = !isAuto
-      ? "rounded-md bg-gradient-to-r from-blue-700 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition"
-      : "rounded-md px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900";
+      ? "rounded-[4px] bg-[#0047ff] px-3 py-1.5 text-xs font-semibold text-white transition"
+      : "rounded-[4px] px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-[#0b0f19]";
   }
   singleStudentPicker?.classList.toggle("hidden", isAuto);
 }

@@ -42,11 +42,11 @@
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // 3-tier depth configuration (clear resting strokes behind optical glass)
+  // 3-tier depth configuration (crisp resting visibility behind clear glass)
   const DEPTH_TIERS = [
-    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.26 },
-    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.28 },
-    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.30 },
+    { depth: 0.4, minR: 6, maxR: 10, strokeAlpha: 0.22 },
+    { depth: 0.7, minR: 12, maxR: 20, strokeAlpha: 0.25 },
+    { depth: 1.0, minR: 22, maxR: 34, strokeAlpha: 0.28 },
   ];
 
   const CELL_SIZE = 94;
@@ -68,18 +68,18 @@
   const ENERGY_RISE_RATE = 13;
   const ENERGY_DECAY_RATE = 4.4;
 
-  // Palette: richer slate / indigo resting circles -> #1d4ed8 -> #4f46e5 active
-  const IDLE_R = 71;
-  const IDLE_G = 85;
-  const IDLE_B = 105;
+  // Palette: deep slate / electric cobalt #0047ff
+  const IDLE_R = 30;
+  const IDLE_G = 41;
+  const IDLE_B = 59;
   const IDLE_FILL_ALPHA = 0.04;
 
-  const MID_R = 29;
-  const MID_G = 78;
-  const MID_B = 216;
-  const INDIGO_R = 79;
-  const INDIGO_G = 70;
-  const INDIGO_B = 229;
+  const MID_R = 0;
+  const MID_G = 71;
+  const MID_B = 255;
+  const INDIGO_R = 0;
+  const INDIGO_G = 57;
+  const INDIGO_B = 204;
 
   let width = window.innerWidth;
   let height = window.innerHeight;
@@ -425,15 +425,15 @@
       const sAlpha = cBaseStrokeAlpha[i] * atten;
 
       if (tier >= 1.0) {
-        ctx.fillStyle = `rgba(99, 102, 241, ${(0.055 * atten).toFixed(3)})`;
-        ctx.strokeStyle = `rgba(79, 70, 229, ${sAlpha.toFixed(3)})`;
-        ctx.lineWidth = 1.7;
+        ctx.fillStyle = `rgba(0, 71, 255, ${(0.055 * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(0, 71, 255, ${sAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.8;
       } else if (tier >= 0.7) {
-        ctx.fillStyle = `rgba(56, 189, 248, ${(0.068 * atten).toFixed(3)})`;
-        ctx.strokeStyle = `rgba(79, 70, 229, ${(sAlpha * 0.94).toFixed(3)})`;
-        ctx.lineWidth = 1.4;
+        ctx.fillStyle = `rgba(6, 182, 212, ${(0.06 * atten).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(0, 71, 255, ${(sAlpha * 0.90).toFixed(3)})`;
+        ctx.lineWidth = 1.45;
       } else {
-        ctx.fillStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${(0.045 * atten).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${(IDLE_FILL_ALPHA * atten).toFixed(3)})`;
         ctx.strokeStyle = `rgba(${IDLE_R}, ${IDLE_G}, ${IDLE_B}, ${sAlpha.toFixed(3)})`;
         ctx.lineWidth = 1.2;
       }

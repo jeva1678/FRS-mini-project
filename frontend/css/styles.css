@@ -1,74 +1,90 @@
 /* FRS Unified Design System — Light Academic Workspace + Deep Slate-Midnight Sidebar */
 
 :root {
-  /* Surfaces */
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --bg-sidebar-start: #0b1120;
-  --bg-sidebar-end: #0f172a;
+  /* Biometric Math-Lab Console — Core Tokens */
+  --paper: #f2f4f7;
+  --panel: #ffffff;
+  --obsidian: #0b0f19;
+  --rule: #d5dbe4;
 
-  /* Text */
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --text-on-dark: #f8fafc;
+  /* Mist backdrop (entry/login only) */
+  --mist-base: #e9eff8;
 
-  /* Borders & Shadows */
-  --border-light: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --border-sidebar: rgba(148, 163, 184, 0.14);
-  --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --shadow-elevated: 0 12px 28px -6px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
-
-  /* Primary Accents (Deep Blue -> Indigo) */
-  --accent-blue: #1d4ed8;
-  --accent-indigo: #4f46e5;
-  --accent-gradient: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 100%);
-  --accent-soft: #eef2ff;
+  /* Cobalt Accent */
+  --cobalt: #0047ff;
+  --cobalt-hover: #0039cc;
+  --cobalt-soft: rgba(0, 71, 255, 0.08);
 
   /* High-Contrast Semantic Status */
+  --emerald: #047857;
+  --amber: #b45309;
+  --crimson: #b91c1c;
+
+  /* Sharp Instrument Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Clear Optical Glass (entry/login only) */
+  --glass-clear: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03));
+
+  /* Typography */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Backwards-compatible aliases mapped to Lab Console tokens */
+  --bg-canvas: var(--paper);
+  --bg-surface: var(--panel);
+  --bg-subtle: #e8ecf2;
+  --bg-sidebar-start: var(--obsidian);
+  --bg-sidebar-end: var(--obsidian);
+  --bg-mist: var(--mist-base);
+  --bg-workspace: var(--paper);
+  --text-primary: var(--obsidian);
+  --text-secondary: #334155;
+  --text-muted: #5b667a;
+  --text-on-dark: #f8fafc;
+  --border-light: var(--rule);
+  --border-strong: #b9c3d1;
+  --border-hairline: var(--rule);
+  --border-solid: var(--rule);
+  --border-sidebar: rgba(255, 255, 255, 0.10);
+  --shadow-card: 0 1px 2px 0 rgba(11, 15, 25, 0.04);
+  --shadow-elevated: 0 10px 28px -6px rgba(11, 15, 25, 0.10);
+  --accent-blue: var(--cobalt);
+  --accent-indigo: var(--cobalt);
+  --accent-gradient: linear-gradient(135deg, var(--cobalt) 0%, var(--cobalt-hover) 100%);
+  --accent-soft: var(--cobalt-soft);
   --status-present-bg: #ecfdf5;
-  --status-present-fg: #047857;
+  --status-present-fg: var(--emerald);
   --status-present-bd: #a7f3d0;
   --status-warn-bg: #fffbeb;
-  --status-warn-fg: #b45309;
+  --status-warn-fg: var(--amber);
   --status-warn-bd: #fde68a;
-  --status-absent-bg: #fff1f2;
-  --status-absent-fg: #be123c;
-  --status-absent-bd: #fecdd3;
-
-  /* Hybrid Transparent / Solid Surface System */
-  --surface-glass-hero: rgba(255, 255, 255, 0.78);
-  --surface-glass-header: rgba(255, 255, 255, 0.90);
-  --surface-glass-hud: rgba(15, 23, 42, 0.78);
-  --surface-solid: #ffffff;
-  --border-glass: rgba(148, 163, 184, 0.28);
-  --border-solid: #e2e8f0;
-  --sidebar-solid: #0b1120;
-
-  /* Open-Canvas Optical Glass + Precision Academic Workspace Tokens */
-  --bg-mist: #f4f7fc;
-  --bg-workspace: #f8fafc;
-  --border-hairline: #e2e8f0;
-  --sidebar-bg: #0b1120;
-  --status-emerald: #059669;
-  --status-amber: #d97706;
-  --status-crimson: #dc2626;
-  --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+  --status-absent-bg: #fef2f2;
+  --status-absent-fg: var(--crimson);
+  --status-absent-bd: #fecaca;
+  --status-emerald: var(--emerald);
+  --status-amber: var(--amber);
+  --status-crimson: var(--crimson);
+  --surface-glass-hero: var(--glass-clear);
+  --surface-glass-header: rgba(255, 255, 255, 0.94);
+  --surface-glass-hud: rgba(11, 15, 25, 0.84);
+  --surface-solid: var(--panel);
+  --border-glass: rgba(255, 255, 255, 0.86);
+  --sidebar-solid: var(--obsidian);
+  --sidebar-bg: var(--obsidian);
+  --glass-fill: var(--glass-clear);
   --glass-rim: rgba(255, 255, 255, 0.88);
   --glass-shadow:
-    0 12px 32px rgba(30, 41, 59, 0.09),
-    0 0 0 1px rgba(148, 163, 184, 0.22),
+    0 12px 32px rgba(11, 15, 25, 0.09),
+    0 0 0 1px rgba(148, 163, 184, 0.24),
     inset 0 1px 1px rgba(255, 255, 255, 0.94),
-    inset 0 -1px 1px rgba(79, 70, 229, 0.14);
-
-  /* Typography & Radii */
-  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --radius-card: 16px;
-  --radius-control: 12px;
-  --radius-pill: 9999px;
+    inset 0 -1px 1px rgba(0, 71, 255, 0.14);
+  --radius-card: var(--radius-lg);
+  --radius-control: var(--radius-md);
+  --radius-pill: var(--radius-sm);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -172,30 +188,78 @@ a.frs-btn-primary:active {
 
 /* Shared Design System Components */
 .frs-card {
-  background-color: var(--surface-solid);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  background-color: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  box-shadow: none;
 }
 
 .frs-card-elevated {
-  background-color: var(--surface-solid);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-card);
+  background-color: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-elevated);
 }
 
 .frs-btn-primary {
-  background-image: var(--accent-gradient);
+  background-color: var(--cobalt);
+  background-image: none;
   color: #ffffff;
-  border-radius: var(--radius-control);
-  box-shadow: 0 4px 14px -2px rgba(29, 78, 216, 0.32);
-  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .frs-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-  box-shadow: 0 8px 20px -4px rgba(79, 70, 229, 0.4);
+  background-color: var(--cobalt-hover);
+  filter: none;
+  box-shadow: none;
+}
+
+/* Matte Obsidian Optical Viewfinder with 14px Corner Crosshair L-Ticks */
+.frs-viewfinder {
+  position: relative;
+  background-color: var(--obsidian);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.frs-vf-tick {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 15;
+  border-color: rgba(255, 255, 255, 0.78);
+}
+.frs-vf-tl { top: 10px; left: 10px; border-top: 2px solid; border-left: 2px solid; }
+.frs-vf-tr { top: 10px; right: 10px; border-top: 2px solid; border-right: 2px solid; }
+.frs-vf-bl { bottom: 10px; left: 10px; border-bottom: 2px solid; border-left: 2px solid; }
+.frs-vf-br { bottom: 10px; right: 10px; border-bottom: 2px solid; border-right: 2px solid; }
+
+.frs-telemetry-strip {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.frs-fig-plate {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cobalt);
+}
+
+/* Sharpen legacy rounded-2xl / rounded-xl inside #dashboard-main to crisp instrument radii */
+#dashboard-main .rounded-2xl {
+  border-radius: var(--radius-md) !important;
+}
+#dashboard-main .rounded-xl {
+  border-radius: var(--radius-sm) !important;
 }
 
 .frs-btn-primary:active:not(:disabled) {
@@ -224,13 +288,31 @@ a.frs-btn-primary:active {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Soft Atmospheric Mist Base for Open-Canvas Landing Page ('/') */
+/* Soft Static Mist Backdrop (Entry / Login Only) */
 .frs-landing-bg {
-  background-color: var(--bg-mist);
+  background-color: var(--mist-base);
   background-image:
-    radial-gradient(circle at 86% 14%, rgba(79, 70, 229, 0.11) 0%, transparent 44%),
-    radial-gradient(circle at 14% 86%, rgba(14, 165, 233, 0.10) 0%, transparent 46%);
+    radial-gradient(circle at 88% 12%, rgba(0, 71, 255, 0.12) 0%, transparent 45%),
+    radial-gradient(circle at 12% 88%, rgba(6, 182, 212, 0.11) 0%, transparent 46%);
   background-attachment: fixed;
+}
+
+.frs-lab-btn {
+  background-color: var(--cobalt);
+  color: #ffffff;
+  border-radius: var(--radius-md);
+  box-shadow: 0 6px 20px -4px rgba(0, 71, 255, 0.42);
+  transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.frs-lab-btn:hover:not(:disabled) {
+  background-color: var(--cobalt-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px -6px rgba(0, 71, 255, 0.52);
+}
+
+.frs-lab-btn:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .frs-acrylic-nav {
@@ -592,6 +674,8 @@ a:hover > .frs-logo-wrap {
   #bg-circles,
   #sidebar,
   #sidebar-backdrop,
+  #account-popover,
+  nav[aria-label="Mobile dashboard navigation"],
   header,
   #toast-container,
   .no-print {

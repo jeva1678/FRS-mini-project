@@ -12,7 +12,8 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Plus Jakarta Sans"', '"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            display: ['"Space Grotesk"', '"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            sans: ['"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
           },
         },
@@ -22,217 +23,192 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body class="min-h-screen bg-[#f8fafc] text-slate-900 antialiased selection:bg-indigo-500/15 selection:text-indigo-900">
-  <div class="dashboard-shell relative flex h-[100vh] h-[100dvh] overflow-hidden">
-    <!-- Mobile sidebar backdrop (z-30, strictly below sidebar z-40) -->
-    <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-slate-950/55 backdrop-blur-xs md:hidden"></div>
+<body class="min-h-screen bg-[#f2f4f7] text-[#0b0f19] antialiased selection:bg-[#0047ff]/15 selection:text-[#0b0f19]">
+  <div class="flex min-h-screen min-h-[100dvh] flex-col">
+    <!-- Sticky Top Command Bar (56px, solid #ffffff, 1px hairline bottom border) -->
+    <header class="sticky top-0 z-40 h-14 w-full border-b border-[#d5dbe4] bg-white">
+      <div class="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-3 px-4 sm:px-6">
+        <!-- Left: Cobalt [λ] FRS Mark + Vertical Rule -->
+        <div class="flex shrink-0 items-center gap-3">
+          <a href="/" class="flex items-center gap-2.5 rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0047ff]">
+            <div class="flex h-8 w-8 items-center justify-center rounded-[4px] bg-[#0047ff] font-mono-math text-sm font-bold text-white">
+              λ
+            </div>
+            <div class="leading-none">
+              <p class="font-display text-sm font-bold tracking-tight text-[#0b0f19]">FRS</p>
+              <p class="font-mono-math text-[9px] font-medium uppercase tracking-wider text-slate-500">Console</p>
+            </div>
+          </a>
+          <span class="hidden h-6 w-px bg-[#d5dbe4] md:inline-block" aria-hidden="true"></span>
+        </div>
 
-    <!-- Deep Slate-Midnight Sidebar (z-40, collapsed by default on < 768px) -->
-    <aside
-      id="sidebar"
-      class="sidebar-scroll frs-sidebar-surface fixed top-0 bottom-0 left-0 z-40 flex h-[100vh] h-[100dvh] max-h-[100dvh] min-h-0 w-72 -translate-x-full flex-col overflow-y-auto overscroll-contain border-r border-slate-800/80 text-slate-100 shadow-2xl transition-transform duration-200 md:sticky md:top-0 md:translate-x-0"
-    >
-      <!-- Brand -->
-      <div class="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-3 md:px-5 md:py-4">
-        <a href="/" class="flex items-center gap-3 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
-          <div class="frs-logo-wrap flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-700 to-indigo-600 shadow-lg shadow-blue-950/40 ring-1 ring-white/15">
-            <img
-              src="/static/frs-logo.png"
-              alt="FRS Logo"
-              class="h-full w-full object-cover"
-              onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');"
-            />
-            <svg class="hidden h-6 w-6 text-white" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-              <path d="M12 6H7a1 1 0 00-1 1v5M28 6h5a1 1 0 011 1v5M12 34H7a1 1 0 01-1-1v-5M28 34h5a1 1 0 001-1v-5" stroke="#a5f3fc" stroke-width="2" stroke-linecap="round" />
-              <rect x="11" y="11" width="18" height="18" rx="4" stroke="#67e8f9" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 2" />
-              <text x="20" y="25" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="700" font-family="JetBrains Mono, monospace">λ</text>
+        <!-- Center (md+): Horizontal Numbered Tab Strip with 2px Bottom Cobalt Indicator -->
+        <nav class="hidden h-full items-center gap-1 md:flex" aria-label="Dashboard sections">
+          <button
+            type="button"
+            data-tab="enroll"
+            class="sidebar-tab flex h-full items-center gap-2 border-b-2 px-3.5 text-xs font-semibold tracking-tight transition"
+          >
+            <span class="font-mono-math text-[10px] opacity-70">01</span>
+            <span>Enroll</span>
+          </button>
+          <button
+            type="button"
+            data-tab="attendance"
+            class="sidebar-tab flex h-full items-center gap-2 border-b-2 px-3.5 text-xs font-semibold tracking-tight transition"
+          >
+            <span class="font-mono-math text-[10px] opacity-70">02</span>
+            <span>Attendance</span>
+          </button>
+          <button
+            type="button"
+            data-tab="review"
+            class="sidebar-tab flex h-full items-center gap-2 border-b-2 px-3.5 text-xs font-semibold tracking-tight transition"
+          >
+            <span class="font-mono-math text-[10px] opacity-70">03</span>
+            <span>Review</span>
+          </button>
+          <button
+            type="button"
+            data-tab="math-lab"
+            class="sidebar-tab flex h-full items-center gap-2 border-b-2 px-3.5 text-xs font-semibold tracking-tight transition"
+          >
+            <span class="font-mono-math text-[10px] opacity-70">04</span>
+            <span>Math Lab</span>
+          </button>
+        </nav>
+
+        <!-- Right: Live Status Dots + Top-Anchored Account Pill & Popover -->
+        <div class="relative flex shrink-0 items-center gap-2.5 sm:gap-3">
+          <div class="hidden items-center gap-3 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-600 lg:flex">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#0047ff]"></span>
+              Engine
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#047857]"></span>
+              Session
+            </span>
+          </div>
+
+          <button
+            id="account-menu-btn"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="account-popover"
+            class="inline-flex items-center gap-2 rounded-[6px] border border-[#d5dbe4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0b0f19] transition hover:border-[#0047ff]/50 hover:bg-[#f2f4f7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0047ff]"
+          >
+            <span
+              id="teacher-avatar"
+              class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] bg-[#0b0f19] font-mono-math text-[11px] font-bold text-white"
+            >
+              T
+            </span>
+            <span id="teacher-handle" class="max-w-[110px] truncate font-mono-math text-[11px]">teacher</span>
+            <svg class="h-3.5 w-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
             </svg>
-          </div>
-          <div class="leading-tight">
-            <p class="text-sm font-extrabold tracking-tight text-white">FRS Dashboard</p>
-            <p class="text-[11px] font-medium text-slate-400">Teacher Portal</p>
-          </div>
-        </a>
-        <button
-          id="close-sidebar-btn"
-          type="button"
-          aria-label="Close sidebar"
-          class="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 md:hidden"
-        >
-          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
+          </button>
 
-      <!-- Navigation Tabs (4 required tabs) -->
-      <nav class="flex-none space-y-0.5 px-3.5 py-2.5 md:flex-1 md:space-y-1 md:px-4 md:py-4" aria-label="Dashboard sections">
-        <p class="mb-1 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 md:mb-2">
-          Workspace
-        </p>
-
-        <button
-          type="button"
-          data-tab="enroll"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
-        >
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-          </svg>
-          <span>Enroll Student</span>
-        </button>
-
-        <button
-          type="button"
-          data-tab="attendance"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
-        >
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-          <span>Take Attendance</span>
-        </button>
-
-        <button
-          type="button"
-          data-tab="review"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
-        >
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-          </svg>
-          <span>Review Attendance</span>
-        </button>
-
-        <button
-          type="button"
-          data-tab="math-lab"
-          class="sidebar-tab flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition md:px-3.5 md:py-2.5"
-        >
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-          </svg>
-          <span>Math Lab (Eigenfaces)</span>
-        </button>
-      </nav>
-
-      <!-- Teacher Profile, Backup & Restore, Logout -->
-      <div class="mt-3 shrink-0 space-y-1.5 border-t border-slate-800/80 p-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:mt-auto md:space-y-2 md:p-3.5">
-        <div class="flex items-center gap-2.5 rounded-xl border border-slate-800/90 bg-white/[0.03] p-2 md:p-2.5">
+          <!-- Top-Anchored Account Popover (drops downward, never clipped on mobile) -->
           <div
-            id="teacher-avatar"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 font-mono-math text-xs font-bold text-indigo-300 ring-1 ring-indigo-400/35 md:h-9 md:w-9"
+            id="account-popover"
+            role="menu"
+            class="absolute right-0 z-[60] hidden w-72 overflow-y-auto rounded-[6px] border border-[#d5dbe4] bg-white p-2 shadow-xl"
+            style="top: calc(100% + 8px); max-height: 75dvh;"
           >
-            T
-          </div>
-          <div class="min-w-0 flex-1">
-            <p id="teacher-name" class="truncate text-sm font-semibold text-white">Loading…</p>
-            <p id="teacher-meta" class="truncate text-xs text-slate-400">@teacher</p>
+            <div class="border-b border-[#d5dbe4] px-3 py-2.5">
+              <p id="teacher-name" class="truncate font-display text-sm font-bold text-[#0b0f19]">Loading…</p>
+              <p id="teacher-meta" class="truncate font-mono-math text-[11px] text-slate-500">@teacher</p>
+            </div>
+
+            <!-- Admin-Only Manage Access Button -->
+            <div id="admin-manage-access-wrap" class="mt-2 hidden px-1">
+              <button
+                id="open-manage-access-btn"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[4px] border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-[#b45309] transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span>Manage Access</span>
+              </button>
+            </div>
+
+            <!-- Backup & Restore Actions -->
+            <div class="mt-2 space-y-1 px-1">
+              <p class="px-2 pt-1 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Dataset Backup
+              </p>
+              <button
+                id="export-backup-btn"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[4px] border border-transparent px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:border-[#d5dbe4] hover:bg-[#f2f4f7] hover:text-[#0b0f19]"
+              >
+                <svg class="h-4 w-4 shrink-0 text-[#0047ff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                </svg>
+                <span>Export Backup</span>
+              </button>
+              <button
+                id="import-backup-btn"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[4px] border border-transparent px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:border-[#d5dbe4] hover:bg-[#f2f4f7] hover:text-[#0b0f19]"
+              >
+                <svg class="h-4 w-4 shrink-0 text-[#047857]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M17 8l-5-5m0 0L7 8m5-5v12" />
+                </svg>
+                <span>Import Backup</span>
+              </button>
+              <input id="backup-import-input" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+
+            <!-- Sign Out -->
+            <div class="mt-2 border-t border-[#d5dbe4] px-1 pt-2">
+              <button
+                id="logout-btn"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[4px] px-3 py-2 text-left text-xs font-semibold text-[#b91c1c] transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              >
+                <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
         </div>
-
-        <!-- Admin-Only Manage Access Button -->
-        <div id="admin-manage-access-wrap" class="hidden">
-          <button
-            id="open-manage-access-btn"
-            type="button"
-            class="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-            </svg>
-            <span>Manage Access</span>
-          </button>
-        </div>
-
-        <!-- Backup & Restore Dataset -->
-        <div class="rounded-xl border border-slate-800/90 bg-white/[0.02] p-1.5 md:p-2">
-          <p class="mb-1 px-1 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-slate-400 md:mb-1.5">
-            Backup &amp; Restore Dataset
-          </p>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button
-              id="export-backup-btn"
-              type="button"
-              class="flex items-center justify-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-blue-500/50 hover:bg-blue-500/15 hover:text-blue-200"
-            >
-              <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
-              </svg>
-              <span>Export Backup</span>
-            </button>
-            <button
-              id="import-backup-btn"
-              type="button"
-              class="flex items-center justify-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-200"
-            >
-              <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M17 8l-5-5m0 0L7 8m5-5v12" />
-              </svg>
-              <span>Import Backup</span>
-            </button>
-          </div>
-          <input id="backup-import-input" type="file" accept=".json,application/json" class="hidden" />
-        </div>
-
-        <button
-          id="logout-btn"
-          type="button"
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-4 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-        >
-          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-          </svg>
-          Sign Out
-        </button>
       </div>
-    </aside>
+    </header>
 
-    <!-- Main Content -->
-    <div class="dashboard-main-scroll flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-      <!-- Sticky Top Bar -->
-      <header class="frs-glass-header sticky top-0 z-20 flex items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
-        <div class="flex min-w-0 items-center gap-3">
-          <button
-            id="open-sidebar-btn"
-            type="button"
-            aria-label="Open sidebar"
-            class="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 md:hidden"
-          >
-            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <div class="min-w-0">
-            <h1 id="page-heading" class="truncate text-lg font-extrabold tracking-tight text-slate-900">Enroll Student</h1>
-            <p id="page-subheading" class="truncate text-xs text-slate-500">
-              Synced with Firebase Firestore — prepare face samples for PCA training
-            </p>
-          </div>
-        </div>
-
-        <div class="hidden shrink-0 items-center gap-2 sm:flex">
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-            <span class="h-1.5 w-1.5 rounded-full bg-indigo-600"></span>
-            Engine Ready
+    <!-- Slim Hairline Sub-Header -->
+    <div class="border-b border-[#d5dbe4] bg-[#f8fafc]">
+      <div class="mx-auto flex max-w-[1400px] flex-wrap items-baseline justify-between gap-2 px-4 py-3 sm:px-6">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <span id="page-section-code" class="font-mono-math text-[11px] font-semibold uppercase tracking-[0.12em] text-[#0047ff]">
+            01 // ENROLLMENT
           </span>
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-            Authenticated Session
-          </span>
+          <h1 id="page-heading" class="font-display text-lg font-bold tracking-tight text-[#0b0f19]">Enroll Student</h1>
         </div>
-      </header>
+        <p id="page-subheading" class="text-xs text-slate-600">
+          Synced with Firebase Firestore — prepare face samples for PCA training
+        </p>
+      </div>
+    </div>
 
+    <!-- Main Full-Width Instrument Workspace -->
+    <div class="dashboard-main-scroll flex-1 overflow-x-hidden">
       <!-- Toast Feedback -->
-      <div id="toast-container" aria-live="polite" class="pointer-events-none fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] space-y-2 sm:bottom-5 sm:right-5"></div>
+      <div id="toast-container" aria-live="polite" class="pointer-events-none fixed bottom-20 right-4 z-50 max-w-[calc(100vw-2rem)] space-y-2 md:bottom-5 md:right-5"></div>
 
-      <main id="dashboard-main" class="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-5 sm:px-6 lg:px-8 lg:pt-8">
+      <main id="dashboard-main" class="relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-10 lg:pt-6">
         <!-- TAB 1: ENROLL STUDENT -->
         <section id="panel-enroll" class="tab-panel mt-1 space-y-6">
           <div class="grid gap-6 lg:grid-cols-12">
@@ -313,8 +289,12 @@
                   </button>
                 </div>
 
-                <!-- Video + Overlay Canvas -->
-                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
+                <!-- Video + Overlay Canvas (Obsidian Optical Viewfinder) -->
+                <div class="camera-stage frs-viewfinder relative flex aspect-video items-center justify-center border border-[#0b0f19] bg-[#0b0f19]">
+                  <span class="frs-vf-tick frs-vf-tl" aria-hidden="true"></span>
+                  <span class="frs-vf-tick frs-vf-tr" aria-hidden="true"></span>
+                  <span class="frs-vf-tick frs-vf-bl" aria-hidden="true"></span>
+                  <span class="frs-vf-tick frs-vf-br" aria-hidden="true"></span>
                   <video id="enroll-video" autoplay playsinline muted class="hidden h-full w-full object-cover"></video>
                   <canvas id="enroll-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
                   <div id="enroll-camera-placeholder" class="px-6 text-center">
@@ -474,8 +454,8 @@
         <!-- TAB 2: TAKE ATTENDANCE -->
         <section id="panel-attendance" class="tab-panel hidden space-y-6">
           <div class="grid gap-6 lg:grid-cols-12">
-            <!-- Live Eigenface Recognition Console -->
-            <div class="space-y-5 lg:col-span-7">
+            <!-- Live Eigenface Recognition Console (~66% Optical Viewfinder) -->
+            <div class="space-y-4 lg:col-span-8">
               <div class="frs-card p-6">
                 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -581,19 +561,32 @@
                 </div>
 
                 <!-- Mirrored Live Video + Unmirrored Recognition Bounding Box Overlay -->
-                <div class="camera-stage relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
-                  <video id="attendance-video" autoplay playsinline muted class="hidden h-full w-full -scale-x-100 object-cover"></video>
-                  <canvas id="attendance-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
-                  <div id="camera-placeholder" class="px-6 text-center">
-                    <div class="camera-icon-bg mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-slate-400 ring-1 ring-slate-800">
-                      <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                      </svg>
+                <div class="overflow-hidden rounded-[6px] border border-[#0b0f19] bg-[#0b0f19]">
+                  <div class="camera-stage frs-viewfinder relative flex aspect-video items-center justify-center bg-[#0b0f19]" style="border-radius: 0;">
+                    <span class="frs-vf-tick frs-vf-tl" aria-hidden="true"></span>
+                    <span class="frs-vf-tick frs-vf-tr" aria-hidden="true"></span>
+                    <span class="frs-vf-tick frs-vf-bl" aria-hidden="true"></span>
+                    <span class="frs-vf-tick frs-vf-br" aria-hidden="true"></span>
+                    <video id="attendance-video" autoplay playsinline muted class="hidden h-full w-full -scale-x-100 object-cover"></video>
+                    <canvas id="attendance-overlay" class="pointer-events-none absolute inset-0 hidden h-full w-full"></canvas>
+                    <div id="camera-placeholder" class="px-6 text-center">
+                      <div class="camera-icon-bg mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[4px] border border-white/15 bg-white/5 text-slate-400">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                      </div>
+                      <p class="font-display text-sm font-semibold text-slate-200">Optical Viewfinder Idle</p>
+                      <p class="mt-1 font-mono-math text-[11px] text-slate-400">
+                        Click <strong class="text-emerald-400">Start Attendance Session</strong> to activate 128-D verification.
+                      </p>
                     </div>
-                    <p class="text-sm font-semibold text-slate-200">Attendance Session Idle</p>
-                    <p class="mt-1 text-xs text-slate-400">
-                      Click <strong class="text-emerald-400">Start Attendance Session</strong> to begin live face recognition.
+                  </div>
+                  <!-- Attached Solid #0f172a Telemetry Strip -->
+                  <div class="frs-telemetry-strip flex flex-wrap items-center justify-between gap-2 px-4 py-2 font-mono-math text-[11px]">
+                    <p id="pca-live-telemetry" class="truncate text-slate-200">
+                      STATUS: IDLE · Waiting for camera · 128-D Face Engine ready
                     </p>
+                    <span class="shrink-0 text-[10px] uppercase tracking-wider text-slate-400">ℝ¹²⁸ // LIVE</span>
                   </div>
                 </div>
 
@@ -632,15 +625,12 @@
                       </button>
                     </div>
                   </div>
-                  <div class="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div class="mt-3 h-1.5 w-full overflow-hidden rounded-[2px] bg-slate-200">
                     <div
                       id="liveness-progress-bar"
-                      class="h-full w-0 rounded-full bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500 transition-all duration-200"
+                      class="h-full w-0 bg-[#0047ff] transition-all duration-200"
                     ></div>
                   </div>
-                  <p id="pca-live-telemetry" class="mt-2.5 font-mono-math text-[11px] text-slate-600">
-                    Waiting for camera · 128-D Face Engine ready
-                  </p>
                   <details class="mt-2 text-xs">
                     <summary class="cursor-pointer select-none text-[11px] font-semibold text-slate-500 hover:text-slate-800">
                       Advanced: Classroom Lighting Threshold
@@ -684,8 +674,8 @@
               </div>
             </div>
 
-            <!-- Today's Attendance & Live Session Log -->
-            <div class="space-y-5 lg:col-span-5">
+            <!-- Right Ledger Rail (~34%) -->
+            <div class="space-y-4 lg:col-span-4">
               <div class="frs-card p-6">
                 <div class="mb-4 flex items-center justify-between">
                   <div>
@@ -757,30 +747,32 @@
             </div>
           </div>
 
-          <!-- Single-Day KPI Summary Cards -->
-          <div class="no-print grid gap-4 sm:grid-cols-3">
-            <div class="frs-card p-5">
-              <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Total Enrolled Students
-              </p>
-              <p id="rev-kpi-total" class="mt-2 font-mono-math text-3xl font-bold text-slate-900">0</p>
-              <p class="mt-1 text-xs text-slate-500">Synced with Firebase Firestore</p>
-            </div>
+          <!-- Single-Day Ruled Summary Strip (1px Vertical Dividers) -->
+          <div class="no-print overflow-hidden rounded-[6px] border border-[#d5dbe4] bg-white">
+            <div class="grid divide-y divide-[#d5dbe4] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div class="px-5 py-4">
+                <p class="font-mono-math text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  Total Enrolled
+                </p>
+                <p id="rev-kpi-total" class="mt-1.5 font-mono-math text-3xl font-bold tabular-nums text-[#0b0f19]">0</p>
+                <p class="mt-0.5 text-[11px] text-slate-500">Synced with Firebase Firestore</p>
+              </div>
 
-            <div class="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-5 shadow-xs">
-              <p class="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                Attendance %
-              </p>
-              <p id="rev-kpi-today-pct" class="mt-2 font-mono-math text-3xl font-bold text-emerald-700">0.0%</p>
-              <p id="rev-kpi-today-sub" class="mt-1 text-xs font-medium text-emerald-700/80">0 / 0 Present</p>
-            </div>
+              <div class="px-5 py-4">
+                <p class="font-mono-math text-[10px] font-semibold uppercase tracking-[0.12em] text-[#047857]">
+                  Attendance %
+                </p>
+                <p id="rev-kpi-today-pct" class="mt-1.5 font-mono-math text-3xl font-bold tabular-nums text-[#047857]">0.0%</p>
+                <p id="rev-kpi-today-sub" class="mt-0.5 font-mono-math text-[11px] font-medium text-slate-600">0 / 0 Present</p>
+              </div>
 
-            <div class="rounded-2xl border border-rose-200 bg-rose-50/75 p-5 shadow-xs">
-              <p class="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                Absent
-              </p>
-              <p id="rev-kpi-absent" class="mt-2 font-mono-math text-3xl font-bold text-rose-700">0</p>
-              <p class="mt-1 text-xs font-medium text-rose-700/80">For selected date</p>
+              <div class="px-5 py-4">
+                <p class="font-mono-math text-[10px] font-semibold uppercase tracking-[0.12em] text-[#b91c1c]">
+                  Absent
+                </p>
+                <p id="rev-kpi-absent" class="mt-1.5 font-mono-math text-3xl font-bold tabular-nums text-[#b91c1c]">0</p>
+                <p class="mt-0.5 text-[11px] text-slate-500">For selected IST date</p>
+              </div>
             </div>
           </div>
 
@@ -938,8 +930,21 @@
           </div>
         </section>
 
-        <!-- TAB 4: MATH LAB (EIGENFACES) -->
-        <section id="panel-math-lab" class="tab-panel hidden space-y-6 pt-2">
+        <!-- TAB 4: MATH LAB (EIGENFACES — Research Monograph Layout) -->
+        <section id="panel-math-lab" class="tab-panel hidden space-y-5 pt-1">
+          <!-- Top Equation Monograph Banner -->
+          <div class="flex flex-wrap items-center justify-between gap-4 rounded-[6px] border border-[#d5dbe4] bg-[#0b0f19] px-5 py-3.5 text-slate-100">
+            <div>
+              <p class="font-mono-math text-[10px] font-semibold uppercase tracking-[0.16em] text-[#60a5fa]">
+                Research Monograph // Eigenface Subspace
+              </p>
+              <p class="mt-0.5 font-mono-math text-sm font-semibold text-white">
+                w = Uᵀ(x − μ) &nbsp;&nbsp;·&nbsp;&nbsp; x̂ = μ + Σ wᵢ uᵢ
+              </p>
+            </div>
+            <span class="font-mono-math text-[10px] uppercase tracking-wider text-slate-400">ℝ¹⁰⁰⁰⁰ → ℝᵏ</span>
+          </div>
+
           <!-- KPI Strip -->
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div class="frs-card p-5">
@@ -1114,8 +1119,8 @@
           <div class="frs-card p-6">
             <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
-                <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                  PCA Eigendecomposition
+                <span class="frs-fig-plate">
+                  FIG. 01 — MEAN FACE μ &amp; FIG. 02 — EIGENFACES U₁…Uₖ
                 </span>
                 <h2 class="mt-0.5 text-lg font-extrabold tracking-tight text-slate-900">Mean Face, Top 6 Eigenfaces &amp; Eigenvalues</h2>
                 <p id="lab-last-trained" class="text-xs text-slate-500">
@@ -1164,7 +1169,7 @@
               <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-5">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 class="text-sm font-bold text-slate-900">Eigenvalues — Explained Variance per Component</h3>
+                    <h3 class="frs-fig-plate">FIG. 03 — EIGENVALUE SPECTRUM λᵢ</h3>
                     <p class="text-xs text-slate-500">
                       Sorted descending (<code class="font-mono-math font-semibold text-indigo-700">λ₁ ≥ λ₂ ≥ … ≥ λₖ</code>) showing how much facial variation each eigenvector captures.
                     </p>
@@ -1185,8 +1190,8 @@
           <div class="frs-card p-6">
             <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
-                <span class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-blue-700">
-                  Subspace Projection &amp; Synthesis
+                <span class="frs-fig-plate">
+                  FIG. 04 — k-COMPONENT RECONSTRUCTION
                 </span>
                 <h2 class="mt-0.5 text-lg font-extrabold tracking-tight text-slate-900">Live Eigenface Reconstruction</h2>
                 <p class="text-xs text-slate-500">
@@ -1343,7 +1348,39 @@
     </div>
   </div>
 
-  <!-- Admin-Only Manage Teacher Access Modal -->
+  <!-- Mobile Bottom Tab Bar (< 768px only) -->
+  <nav
+    aria-label="Mobile dashboard navigation"
+    class="fixed inset-x-0 bottom-0 z-30 flex h-14 items-stretch border-t border-[#d5dbe4] bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+  >
+    <button type="button" data-tab="enroll" class="mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition">
+      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+      </svg>
+      <span>Enroll</span>
+    </button>
+    <button type="button" data-tab="attendance" class="mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition">
+      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+      <span>Scan</span>
+    </button>
+    <button type="button" data-tab="review" class="mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition">
+      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+      </svg>
+      <span>Review</span>
+    </button>
+    <button type="button" data-tab="math-lab" class="mobile-tab flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition">
+      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+      </svg>
+      <span>Lab</span>
+    </button>
+  </nav>
+
+  <!-- Admin-Only Manage Teacher Access Modal (Sharp 6px Corners) -->
   <div
     id="manage-access-modal"
     class="frs-modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4"
@@ -1351,7 +1388,7 @@
     aria-modal="true"
     aria-labelledby="manage-access-title"
   >
-    <div class="frs-modal-panel w-full max-w-xl rounded-2xl p-6 text-slate-900">
+    <div class="w-full max-w-xl rounded-[6px] border border-[#d5dbe4] bg-white p-6 text-[#0b0f19] shadow-2xl">
       <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono-math text-[10px] font-semibold uppercase tracking-wider text-amber-700">

@@ -3,16 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Teacher Login — FRS Eigenface Attendance System</title>
+  <title>Teacher Portal — FRS Biometric Console</title>
   <link rel="icon" type="image/png" href="/static/frs-logo.png" />
-  <link rel="alternate icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%234f46e5'/%3E%3Cpolygon points='20,6 32,13 30,28 20,34 10,28 8,13' fill='none' stroke='%2367e8f9' stroke-width='1.5'/%3E%3Ctext x='20' y='25' text-anchor='middle' fill='white' font-size='16' font-weight='bold' font-family='monospace'%3E%CE%BB%3C/text%3E%3C/svg%3E" />
+  <link rel="alternate icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='6' fill='%230047ff'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='20' font-weight='700' font-family='monospace'%3E%CE%BB%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Plus Jakarta Sans"', '"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            display: ['"Space Grotesk"', '"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            sans: ['"Inter"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
           },
         },
@@ -22,110 +23,126 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body class="frs-landing-bg min-h-screen text-slate-900 antialiased selection:bg-indigo-500/15 selection:text-indigo-900">
-  <div class="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-4 py-10 sm:px-6">
-    <!-- Top Back Link -->
-    <div class="mb-6 flex items-center justify-between">
-      <a
-        href="/"
-        class="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-medium text-slate-600 transition hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+<body class="min-h-screen min-h-[100dvh] bg-[#e9eff8] text-[#0b0f19] antialiased selection:bg-[#0047ff]/15 selection:text-[#0b0f19]">
+  <div class="grid min-h-screen min-h-[100dvh] lg:grid-cols-2">
+    <!-- Left Panel: Solid Matte Obsidian (#0b0f19) with Static SVG Math Grid & Eigenvalue Contours -->
+    <aside class="relative flex flex-col justify-between overflow-hidden bg-[#0b0f19] p-7 text-slate-100 sm:p-10 lg:p-14">
+      <!-- Faint Static Mathematical Grid + Concentric Eigenvalue Contours -->
+      <svg
+        class="pointer-events-none absolute inset-0 h-full w-full"
+        style="opacity: 0.14;"
+        viewBox="0 0 600 800"
+        preserveAspectRatio="xMidYMid slice"
+        aria-hidden="true"
       >
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-        </svg>
-        Back to Home
-      </a>
-      <span class="font-mono-math rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 shadow-sm">
-        Department of Mathematics
-      </span>
-    </div>
+        <defs>
+          <pattern id="frs-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#94a3b8" stroke-width="0.6" />
+          </pattern>
+        </defs>
+        <rect width="600" height="800" fill="url(#frs-grid)" />
+        <ellipse cx="440" cy="360" rx="220" ry="150" transform="rotate(-22 440 360)" fill="none" stroke="#3b82f6" stroke-width="1" />
+        <ellipse cx="440" cy="360" rx="165" ry="105" transform="rotate(-22 440 360)" fill="none" stroke="#38bdf8" stroke-width="0.9" />
+        <ellipse cx="440" cy="360" rx="110" ry="66" transform="rotate(-22 440 360)" fill="none" stroke="#60a5fa" stroke-width="0.8" />
+        <ellipse cx="440" cy="360" rx="58" ry="34" transform="rotate(-22 440 360)" fill="none" stroke="#93c5fd" stroke-width="0.8" />
+        <line x1="210" y1="452" x2="670" y2="268" stroke="#60a5fa" stroke-width="0.7" stroke-dasharray="4 4" />
+        <line x1="382" y1="218" x2="498" y2="502" stroke="#38bdf8" stroke-width="0.7" stroke-dasharray="4 4" />
+      </svg>
 
-    <!-- Split Auth Card (Static Background, Frosted White Finish) -->
-    <div class="frs-glass-login overflow-hidden rounded-3xl lg:grid lg:grid-cols-12">
-      <!-- Left Branding Panel (Deep Slate-Midnight matching Dashboard Sidebar) -->
-      <aside class="frs-sidebar-surface flex flex-col justify-between p-8 text-slate-100 lg:col-span-5 lg:p-10">
-        <div>
-          <div class="flex items-center gap-3">
-            <div class="frs-logo-wrap flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-700 to-indigo-600 shadow-sm ring-1 ring-white/15">
-              <img
-                src="/static/frs-logo.png"
-                alt="FRS Logo"
-                class="h-full w-full object-cover"
-                onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');"
-              />
-              <svg class="hidden h-6 w-6 text-white" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-                <path d="M12 6H7a1 1 0 00-1 1v5M28 6h5a1 1 0 011 1v5M12 34H7a1 1 0 01-1-1v-5M28 34h5a1 1 0 001-1v-5" stroke="#a5f3fc" stroke-width="2" stroke-linecap="round" />
-                <rect x="11" y="11" width="18" height="18" rx="4" stroke="#67e8f9" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 2" />
-                <text x="20" y="25" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="700" font-family="JetBrains Mono, monospace">λ</text>
-              </svg>
-            </div>
-            <div>
-              <p class="text-base font-bold tracking-tight text-white">FRS Portal</p>
-              <p class="text-xs text-slate-400">Eigenface Attendance System</p>
-            </div>
+      <!-- Top Brand Mark -->
+      <div class="relative z-10 flex items-center justify-between">
+        <a href="/" class="flex items-center gap-3 rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0047ff]">
+          <div class="flex h-8 w-8 items-center justify-center rounded-[4px] bg-[#0047ff] font-mono-math text-sm font-bold text-white">
+            λ
           </div>
+          <div class="leading-tight">
+            <p class="font-display text-sm font-bold tracking-tight text-white">FRS</p>
+            <p class="font-mono-math text-[10px] uppercase tracking-wider text-slate-400">Dept. of Mathematics</p>
+          </div>
+        </a>
+        <span class="font-mono-math text-[10px] uppercase tracking-widest text-slate-500">SYS.03</span>
+      </div>
 
-          <h1 class="mt-8 text-2xl font-extrabold leading-snug tracking-tight text-white sm:text-3xl">
-            Faculty access for enrollment &amp; attendance
-          </h1>
-          <p class="mt-3 text-sm leading-relaxed text-slate-300">
-            Sign in with your teacher account to manage student rosters,
-            run live attendance sessions, review records, and explore the PCA Math Lab.
-          </p>
-        </div>
+      <!-- Center Headline & Mono Spec Table -->
+      <div class="relative z-10 my-10 lg:my-0">
+        <p class="mb-3 font-mono-math text-[11px] font-semibold uppercase tracking-[0.16em] text-[#60a5fa]">
+          FACULTY AUTHENTICATION
+        </p>
+        <h1 class="font-display text-3xl font-bold leading-[1.05] tracking-tight text-white sm:text-4xl lg:text-5xl">
+          Verified<br />
+          Classroom<br />
+          Attendance<span class="text-[#0047ff]">.</span>
+        </h1>
+        <p class="mt-4 max-w-sm text-sm leading-relaxed text-slate-400">
+          Sign in with your authorized faculty email to enroll students, run live verification sessions, and audit single-day IST ledgers.
+        </p>
 
-        <div class="mt-8 space-y-3 border-t border-slate-800/80 pt-6 text-xs text-slate-300">
-          <div class="flex items-center gap-3">
-            <span class="h-1.5 w-1.5 rounded-full bg-blue-400"></span>
-            <span>Firebase Email/Password authentication</span>
+        <!-- Compact Mono Spec Table -->
+        <dl class="mt-8 grid max-w-sm grid-cols-1 divide-y divide-white/10 border border-white/10 bg-white/[0.02] font-mono-math text-[11px]">
+          <div class="flex items-center justify-between px-3.5 py-2.5">
+            <dt class="text-slate-400">MODEL</dt>
+            <dd class="font-semibold text-white">128-D + PCA</dd>
           </div>
-          <div class="flex items-center gap-3">
-            <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
-            <span>Admin-approved <code class="font-mono-math text-[11px] text-slate-200">teacher_access</code> control</span>
+          <div class="flex items-center justify-between px-3.5 py-2.5">
+            <dt class="text-slate-400">DB</dt>
+            <dd class="font-semibold text-white">Firestore</dd>
           </div>
-          <div class="flex items-center gap-3">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-            <span>Protected routes for Enrollment &amp; Reports</span>
+          <div class="flex items-center justify-between px-3.5 py-2.5">
+            <dt class="text-slate-400">TZ</dt>
+            <dd class="font-semibold text-emerald-400">IST (UTC+05:30)</dd>
           </div>
-        </div>
-      </aside>
+        </dl>
+      </div>
 
-      <!-- Right Form Panel -->
-      <section class="p-8 lg:col-span-7 lg:p-10">
+      <!-- Back Link -->
+      <div class="relative z-10">
+        <a
+          href="/"
+          class="inline-flex items-center gap-2 font-mono-math text-xs font-medium text-slate-400 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0047ff]"
+        >
+          <span>←</span>
+          <span>Back to Overview</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Right Panel: Static --mist-base Surface + Sharp Optical-Glass Login Card -->
+    <main class="frs-landing-bg flex items-center justify-center p-6 sm:p-10 lg:p-14">
+      <div class="frs-glass-login w-full max-w-md rounded-[8px] p-6 sm:p-8">
         <!-- Segmented Tab Switcher -->
-        <div class="mb-6 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100 p-1">
+        <div class="mb-6 grid grid-cols-2 rounded-[6px] border border-[#d5dbe4] bg-white/75 p-1">
           <button
             id="tab-login"
             type="button"
-            class="rounded-lg bg-gradient-to-r from-blue-700 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition"
+            class="rounded-[4px] bg-[#0047ff] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white transition"
           >
             Sign In
           </button>
           <button
             id="tab-register"
             type="button"
-            class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
+            class="rounded-[4px] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-600 transition hover:text-[#0b0f19]"
           >
             Sign Up
           </button>
         </div>
 
-        <!-- Inline Alert / Pending Approval / Access Denied Banner -->
+        <!-- Inline Alert / Pending Admin Approval / Access Denied Banner -->
         <div
           id="auth-alert"
           role="alert"
-          class="mb-5 hidden rounded-xl border px-4 py-3.5 text-sm"
+          class="mb-5 hidden rounded-[6px] border px-4 py-3 text-sm"
         ></div>
 
         <!-- SIGN IN FORM -->
-        <form id="login-form" class="space-y-5" novalidate>
+        <form id="login-form" class="space-y-4" novalidate>
           <div>
-            <label for="login-email" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="login-email" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Email Address
             </label>
             <input
@@ -135,12 +152,12 @@
               autocomplete="email"
               required
               placeholder="teacher@college.edu"
-              class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+              class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2.5 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
             />
           </div>
 
           <div>
-            <label for="login-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="login-password" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Password
             </label>
             <div class="relative">
@@ -151,13 +168,13 @@
                 autocomplete="current-password"
                 required
                 placeholder="Enter your password"
-                class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-3 pr-12 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+                class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2.5 pr-11 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
               />
               <button
                 type="button"
                 data-toggle-password="login-password"
                 aria-label="Toggle password visibility"
-                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-700 focus:outline-none focus-visible:text-indigo-600"
+                class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 transition hover:text-[#0b0f19] focus:outline-none focus-visible:text-[#0047ff]"
               >
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -170,22 +187,22 @@
           <button
             id="login-submit"
             type="submit"
-            class="frs-btn-primary flex w-full items-center justify-center gap-2 px-5 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+            class="frs-lab-btn flex w-full items-center justify-center gap-2 px-5 py-2.5 font-display text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span>Sign In to Dashboard</span>
+            <span>Sign In to Console</span>
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
             </svg>
           </button>
 
-          <p class="text-center text-xs text-slate-500">
+          <p class="pt-1 text-center text-xs text-slate-600">
             New teacher?
             <button
               id="switch-to-signup-btn"
               type="button"
-              class="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+              class="font-semibold text-[#0047ff] hover:underline"
             >
-              Create a Firebase teacher account
+              Request faculty access
             </button>
           </p>
         </form>
@@ -193,7 +210,7 @@
         <!-- SIGN UP NEW TEACHER FORM -->
         <form id="register-form" class="hidden space-y-4" novalidate>
           <div>
-            <label for="reg-name" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="reg-name" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Full Name
             </label>
             <input
@@ -203,12 +220,12 @@
               autocomplete="name"
               required
               placeholder="e.g. Dr. Priya Sharma"
-              class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+              class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
             />
           </div>
 
           <div>
-            <label for="reg-email" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="reg-email" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Email Address
             </label>
             <input
@@ -218,12 +235,12 @@
               autocomplete="email"
               required
               placeholder="teacher@college.edu"
-              class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+              class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
             />
           </div>
 
           <div>
-            <label for="reg-password" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="reg-password" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Password
             </label>
             <div class="relative">
@@ -235,13 +252,13 @@
                 required
                 minlength="6"
                 placeholder="Minimum 6 characters"
-                class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-2.5 pr-12 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+                class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2 pr-11 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
               />
               <button
                 type="button"
                 data-toggle-password="reg-password"
                 aria-label="Toggle password visibility"
-                class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 transition hover:text-slate-700 focus:outline-none focus-visible:text-indigo-600"
+                class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 transition hover:text-[#0b0f19] focus:outline-none focus-visible:text-[#0047ff]"
               >
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -251,15 +268,15 @@
             </div>
             <!-- Password strength meter -->
             <div class="mt-2 flex items-center gap-2">
-              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-                <div id="strength-bar" class="h-full w-0 rounded-full bg-rose-500 transition-all duration-300"></div>
+              <div class="h-1 flex-1 overflow-hidden bg-slate-200">
+                <div id="strength-bar" class="h-full w-0 bg-rose-500 transition-all duration-300"></div>
               </div>
-              <span id="strength-label" class="font-mono-math text-[11px] font-medium text-slate-500">Min 6 chars</span>
+              <span id="strength-label" class="font-mono-math text-[10px] font-medium text-slate-600">Min 6 chars</span>
             </div>
           </div>
 
           <div>
-            <label for="reg-confirm" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <label for="reg-confirm" class="mb-1.5 block font-mono-math text-[11px] font-semibold uppercase tracking-wider text-slate-700">
               Confirm Password
             </label>
             <input
@@ -269,20 +286,20 @@
               autocomplete="new-password"
               required
               placeholder="Re-enter your password"
-              class="frs-login-input w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20"
+              class="w-full rounded-[4px] border border-[#cbd5e1] bg-white px-3.5 py-2 text-sm text-[#0b0f19] placeholder-slate-400 outline-none transition focus:border-[#0047ff] focus:ring-2 focus:ring-[#0047ff]/20"
             />
           </div>
 
           <button
             id="register-submit"
             type="submit"
-            class="frs-btn-primary flex w-full items-center justify-center gap-2 px-5 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+            class="frs-lab-btn flex w-full items-center justify-center gap-2 px-5 py-2.5 font-display text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>Request Teacher Access</span>
           </button>
         </form>
-      </section>
-    </div>
+      </div>
+    </main>
   </div>
 
   <script type="module" src="/js/firebase-sync.js"></script>
