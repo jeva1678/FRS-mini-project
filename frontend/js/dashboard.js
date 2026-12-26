@@ -2648,8 +2648,11 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
 
   faces.forEach((face) => {
     const b = face.box;
-    // Mirror X coordinate to match `-scale-x-100` video preview
-    const x = displayW - ((b.x + b.w) * scale + offsetX);
+    // Mirror X coordinate only when front camera (`-scale-x-100`) is active
+    const x =
+      currentFacingMode === "user"
+        ? displayW - ((b.x + b.w) * scale + offsetX)
+        : b.x * scale + offsetX;
     const y = b.y * scale + offsetY;
     const w = b.w * scale;
     const h = b.h * scale;
