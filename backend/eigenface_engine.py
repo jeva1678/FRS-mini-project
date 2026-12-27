@@ -1011,19 +1011,46 @@ class EigenfaceEngine:
         self._inspector_cache = None
         self._inspector_cache_fp = None
 
-    def get_inspector_basis(self, students_meta: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    def _decode_inline_sample(self, raw: str, target_size: tuple[int, int]):
+        """Decode a base64 or data-URL image string into a flattened float64 grayscale vector."""
+        import numpy as np
+        from PIL import Image
+
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        b64_part = raw.split(",", 1)[1] if "," in raw else raw
+        try:
+            img_bytes = base64.b64decode(b64_part.strip())
+            with Image.open(io.BytesIO(img_bytes)) as im:
+                gray = im.convert("L")
+                if gray.size != target_size:
+                    gray = gray.resize(target_size, Image.Resampling.LANCZOS)
+                return np.asarray(gray, dtype=np.float64).reshape(-1)
+        except Exception:
+            return None
+
+    def get_inspector_basis(
+        self,
+        students_meta: dict[str, dict[str, Any]] | None = None,
+        inline_samples: dict[str, list[str]] | None = None,
+        expected_student_count: int | None = None,
+    ) -> dict[str, Any]:
         """Compute compact 64x64 PCA inspector basis & Turk-Pentland Gram data for Math Lab."""
         import numpy as np
         from PIL import Image
 
         meta_map = students_meta or {}
-        fp = (
-            self._dataset_fingerprint(),
-            tuple(sorted((k, str(v.get("name", "")), str(v.get("department", ""))) for k, v in meta_map.items())),
-        )
-        cached = getattr(self, "_inspector_cache", None)
-        if cached is not None and getattr(self, "_inspector_cache_fp", None) == fp:
-            return cached
+        use_inline = bool(inline_samples)
+        fp = None
+        if not use_inline:
+            fp = (
+                self._dataset_fingerprint(),
+                tuple(sorted((k, str(v.get("name", "")), str(v.get("department", ""))) for k, v in meta_map.items())),
+                int(expected_student_count or 0),
+            )
+            cached = getattr(self, "_inspector_cache", None)
+            if cached is not None and getattr(self, "_inspector_cache_fp", None) == fp:
+                return cached
 
         orig_h, orig_w = int(self.image_size[1]), int(self.image_size[0])
         target_h = min(64, orig_h)
@@ -1072,17 +1099,44 @@ class EigenfaceEngine:
                 if stu_vecs:
                     by_student[roll] = stu_vecs
 
+        # Cold-start fallback: hydrate directly from POSTed browser/Firestore sample images
+        if len(all_vectors) < 2 and isinstance(inline_samples, dict) and inline_samples:
+            by_student = {}
+            all_vectors = []
+            for raw_roll, raw_list in sorted(inline_samples.items()):
+                roll = str(raw_roll or "").strip().upper()
+                if not roll or not isinstance(raw_list, list):
+                    continue
+                stu_vecs = []
+                for raw_img in raw_list:
+                    vec = self._decode_inline_sample(raw_img, target_size)
+                    if vec is not None:
+                        stu_vecs.append(vec)
+                        all_vectors.append(vec)
+                if stu_vecs:
+                    by_student[roll] = stu_vecs
+
         sample_count = len(all_vectors)
         student_count = len(by_student)
+        effective_enrolled = max(student_count, len(meta_map), int(expected_student_count or 0))
         if sample_count < 2:
+            if effective_enrolled > 0:
+                noun = "student" if effective_enrolled == 1 else "students"
+                reason = (
+                    f"{effective_enrolled} {noun} enrolled, but fewer than 2 grayscale face images found "
+                    "— re-enroll or add samples to inspect Eigenfaces."
+                )
+            else:
+                reason = "Enroll at least 2 face samples to launch the Matrix Inspector."
             result = {
                 "ready": False,
-                "reason": "Enroll at least 2 face samples to launch the Matrix Inspector.",
-                "studentCount": student_count,
+                "reason": reason,
+                "studentCount": effective_enrolled,
                 "sampleCount": sample_count,
             }
-            self._inspector_cache = result
-            self._inspector_cache_fp = fp
+            if fp is not None:
+                self._inspector_cache = result
+                self._inspector_cache_fp = fp
             return result
 
         # Data matrix X (M x D) and Mean Face mu
@@ -1211,6 +1265,7 @@ class EigenfaceEngine:
             "eigenfaces": [[round(float(v), 4) for v in ef] for ef in eigenfaces_list],
             "students": students_out,
         }
-        self._inspector_cache = result
-        self._inspector_cache_fp = fp
+        if fp is not None:
+            self._inspector_cache = result
+            self._inspector_cache_fp = fp
         return result

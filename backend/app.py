@@ -1219,13 +1219,61 @@ def api_math_eigenfaces():
         return jsonify({"error": f"Could not render eigenfaces: {exc}"}), 500
 
 
-@app.get("/api/math-lab/inspector-basis")
+@app.route("/api/math-lab/inspector-basis", methods=["GET", "POST"])
 @login_required_api
 def api_math_lab_inspector_basis():
     """Return compact pure-NumPy 64x64 PCA basis & Turk-Pentland data for Matrix Inspector & Morph."""
     try:
-        students_map = get_students_map_by_roll()
-        payload = engine.get_inspector_basis(students_meta=students_map)
+        students_map = dict(get_students_map_by_roll())
+        inline_samples: dict[str, list[str]] | None = None
+        expected_count = len(students_map)
+
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            raw_dataset = body.get("dataset")
+            if isinstance(raw_dataset, dict):
+                inline_samples = {}
+                for raw_roll, imgs in raw_dataset.items():
+                    roll = str(raw_roll or "").strip().upper()
+                    if roll and isinstance(imgs, list) and imgs:
+                        inline_samples[roll] = [str(x) for x in imgs if isinstance(x, str) and x.strip()]
+
+            raw_students = body.get("students")
+            if isinstance(raw_students, list):
+                expected_count = max(expected_count, len(raw_students))
+                for s in raw_students:
+                    if not isinstance(s, dict):
+                        continue
+                    roll = str(s.get("roll_no") or s.get("roll_number") or "").strip().upper()
+                    if not roll:
+                        continue
+                    if roll not in students_map:
+                        students_map[roll] = {
+                            "roll_no": roll,
+                            "name": str(s.get("name") or roll).strip() or roll,
+                            "department": str(s.get("department") or "Mathematics").strip() or "Mathematics",
+                        }
+                    # Support any common sample field name stored by client/Firestore
+                    for key in ("samples", "face_samples", "images", "thumbnails"):
+                        val = s.get(key)
+                        if isinstance(val, list) and val:
+                            if inline_samples is None:
+                                inline_samples = {}
+                            if roll not in inline_samples or not inline_samples[roll]:
+                                inline_samples[roll] = [str(x) for x in val if isinstance(x, str) and x.strip()]
+                    for single_key in ("thumbnail", "dataUrl"):
+                        sval = s.get(single_key)
+                        if isinstance(sval, str) and sval.strip():
+                            if inline_samples is None:
+                                inline_samples = {}
+                            if roll not in inline_samples or not inline_samples[roll]:
+                                inline_samples[roll] = [sval.strip()]
+
+        payload = engine.get_inspector_basis(
+            students_meta=students_map,
+            inline_samples=inline_samples,
+            expected_student_count=expected_count,
+        )
         return jsonify(payload), 200
     except ImportError as exc:
         return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503

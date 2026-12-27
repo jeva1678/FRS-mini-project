@@ -350,16 +350,52 @@
     renderSubspacePlot(basis, stuA, stuB, wMix);
   }
 
+  function setSelectFallback(selectId, labelText) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    sel.innerHTML = `<option value="" disabled selected>${escapeText(labelText)}</option>`;
+  }
+
   function hydrateMorphUI(basis) {
     const empty = document.getElementById("morph-empty");
     const emptyText = document.getElementById("morph-empty-text");
     const content = document.getElementById("morph-content");
 
-    if (!basis || !basis.ready || !Array.isArray(basis.students) || basis.students.length < 2) {
+    if (basis && basis.error) {
       stopMorphPlay();
+      setSelectFallback("morph-student-a", "Failed to load — click Reload");
+      setSelectFallback("morph-student-b", "Failed to load — click Reload");
       if (empty) empty.classList.remove("hidden");
       if (content) content.classList.add("hidden");
-      if (emptyText) emptyText.textContent = "Enroll at least 2 students to morph in face space.";
+      if (emptyText) emptyText.textContent = `Could not load morph basis: ${basis.error}`;
+      return;
+    }
+
+    if (!basis || !basis.ready || !Array.isArray(basis.students) || basis.students.length < 2) {
+      stopMorphPlay();
+      const label = "No grayscale samples loaded";
+      if (basis && Array.isArray(basis.students) && basis.students.length === 1) {
+        const only = basis.students[0];
+        const opt = `<option value="${escapeText(only.roll_number)}">${escapeText(only.name)} (${escapeText(only.roll_number)})</option>`;
+        const selA = document.getElementById("morph-student-a");
+        const selB = document.getElementById("morph-student-b");
+        if (selA) selA.innerHTML = opt;
+        if (selB) selB.innerHTML = `<option value="" disabled selected>Need 2nd student</option>`;
+      } else {
+        setSelectFallback("morph-student-a", label);
+        setSelectFallback("morph-student-b", label);
+      }
+      if (empty) empty.classList.remove("hidden");
+      if (content) content.classList.add("hidden");
+      const counts =
+        basis && (basis.studentCount !== undefined || basis.sampleCount !== undefined)
+          ? ` (${basis.studentCount ?? 0} enrolled · ${basis.sampleCount ?? 0} samples)`
+          : "";
+      if (emptyText) {
+        emptyText.textContent = basis && basis.ready === false && basis.reason
+          ? `${basis.reason}${counts}`
+          : "Enroll at least 2 students to morph in face space.";
+      }
       return;
     }
 
@@ -367,7 +403,7 @@
     if (content) content.classList.remove("hidden");
 
     const optionsHtml = basis.students
-      .map((s) => `<option value="${escapeText(s.roll_number)}">${escapeText(s.roll_number)} — ${escapeText(s.name)} (${s.sampleCount})</option>`)
+      .map((s) => `<option value="${escapeText(s.roll_number)}">${escapeText(s.name)} (${escapeText(s.roll_number)})</option>`)
       .join("");
 
     const selA = document.getElementById("morph-student-a");
@@ -391,9 +427,10 @@
     const kSlider = document.getElementById("morph-k-slider");
     const inspSlider = document.getElementById("insp-k-slider");
     if (kSlider) {
-      kSlider.max = String(Math.max(1, basis.kMax));
+      const maxK = Math.max(1, Number(basis.kMax || 1));
+      kSlider.max = String(maxK);
       const syncedK = inspSlider ? Number(inspSlider.value) : Number(kSlider.value);
-      kSlider.value = String(Math.max(1, Math.min(basis.kMax, syncedK || basis.kMax)));
+      kSlider.value = String(Math.max(1, Math.min(maxK, syncedK || maxK)));
     }
 
     applyReducedMotionState();

@@ -332,29 +332,132 @@
     }
   }
 
+  function collectBrowserDatasetFallback() {
+    const bundle = (typeof window.loadSyncBundle === "function" ? window.loadSyncBundle() : null) || {};
+    const students = Array.isArray(bundle.students) ? bundle.students : [];
+    const dataset = {};
+
+    if (bundle.dataset && typeof bundle.dataset === "object") {
+      Object.entries(bundle.dataset).forEach(([rawRoll, arr]) => {
+        const roll = String(rawRoll || "").trim().toUpperCase();
+        if (!roll || !Array.isArray(arr)) return;
+        const clean = arr.filter((x) => typeof x === "string" && x.trim().length > 0);
+        if (clean.length > 0) dataset[roll] = clean;
+      });
+    }
+
+    students.forEach((s) => {
+      if (!s || typeof s !== "object") return;
+      const roll = String(s.roll_no || s.roll_number || "").trim().toUpperCase();
+      if (!roll) return;
+      if (!dataset[roll] || dataset[roll].length === 0) {
+        const candidates = s.samples || s.face_samples || s.images || s.thumbnails;
+        if (Array.isArray(candidates)) {
+          const clean = candidates.filter((x) => typeof x === "string" && x.trim().length > 0);
+          if (clean.length > 0) dataset[roll] = clean;
+        } else {
+          const single = s.thumbnail || s.dataUrl;
+          if (typeof single === "string" && single.trim().length > 0) {
+            dataset[roll] = [single.trim()];
+          }
+        }
+      }
+    });
+
+    const totalSamples = Object.values(dataset).reduce((acc, arr) => acc + arr.length, 0);
+    return { students, dataset, totalSamples };
+  }
+
+  function setSelectFallback(selectId, labelText) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    sel.innerHTML = `<option value="" disabled selected>${escapeText(labelText)}</option>`;
+  }
+
   async function ensureBasisLoaded(force = false) {
     if (basisData && !force) return basisData;
     if (basisLoading && !force) return basisLoading;
 
     const emptyText = document.getElementById("insp-empty-text");
     if (emptyText) emptyText.textContent = "Loading real enrolled PCA basis…";
+    if (force) {
+      setSelectFallback("insp-student-select", "Loading students…");
+    }
 
     basisLoading = (async () => {
       try {
+        if (force && window.frsCloud && typeof window.frsCloud.loadAllFromCloud === "function") {
+          await window.frsCloud.loadAllFromCloud();
+        }
         if (typeof window.syncModelToBackendIfNeeded === "function") {
           await window.syncModelToBackendIfNeeded();
         }
+
         const res = await fetch("/api/math-lab/inspector-basis", {
           credentials: "same-origin",
           headers: { Accept: "application/json" },
         });
-        const data = await res.json();
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson && errJson.error) errMsg = `HTTP ${res.status}: ${errJson.error}`;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+
+        let data = await res.json();
+
+        // Cold-start fallback: if /tmp was empty, POST browser/Firestore samples directly
+        if (!data || !data.ready) {
+          let fallback = collectBrowserDatasetFallback();
+          if (fallback.totalSamples < 2 && window.frsCloud && typeof window.frsCloud.loadAllFromCloud === "function") {
+            await window.frsCloud.loadAllFromCloud();
+            fallback = collectBrowserDatasetFallback();
+          }
+          if (fallback.totalSamples >= 2 || fallback.students.length > 0) {
+            const postRes = await fetch("/api/math-lab/inspector-basis", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+              },
+              body: JSON.stringify({
+                students: fallback.students.map((s) => ({
+                  roll_no: String(s.roll_no || s.roll_number || "").trim().toUpperCase(),
+                  name: s.name || "",
+                  department: s.department || "Mathematics",
+                })),
+                dataset: fallback.dataset,
+              }),
+            });
+            if (!postRes.ok) {
+              let errMsg = `HTTP ${postRes.status}`;
+              try {
+                const errJson = await postRes.json();
+                if (errJson && errJson.error) errMsg = `HTTP ${postRes.status}: ${errJson.error}`;
+              } catch (_) {}
+              throw new Error(errMsg);
+            }
+            data = await postRes.json();
+          }
+        }
+
         basisData = data;
         window.dispatchEvent(new CustomEvent("frs-inspector-basis-ready", { detail: data }));
         hydrateInspectorUI();
         return data;
       } catch (err) {
-        if (emptyText) emptyText.textContent = `Could not load inspector basis: ${err.message}`;
+        const message = err && err.message ? err.message : "Network error loading PCA basis";
+        basisData = { ready: false, error: message, reason: message };
+        setSelectFallback("insp-student-select", "Failed to load — click Reload");
+        const empty = document.getElementById("insp-empty");
+        const wrap = document.getElementById("insp-stages-wrap");
+        if (empty) empty.classList.remove("hidden");
+        if (wrap) wrap.classList.add("hidden");
+        if (emptyText) emptyText.textContent = `Could not load inspector basis: ${message}`;
+        window.dispatchEvent(new CustomEvent("frs-inspector-basis-ready", { detail: basisData }));
         return null;
       } finally {
         basisLoading = null;
@@ -371,7 +474,19 @@
     if (!basisData || !basisData.ready) {
       empty?.classList.remove("hidden");
       wrap?.classList.add("hidden");
-      if (emptyText) emptyText.textContent = basisData?.reason || "Enroll at least 2 face samples to launch the Matrix Inspector.";
+      if (basisData && basisData.error) {
+        setSelectFallback("insp-student-select", "Failed to load — click Reload");
+        if (emptyText) emptyText.textContent = `Could not load inspector basis: ${basisData.error}`;
+      } else {
+        setSelectFallback("insp-student-select", "No grayscale samples loaded");
+        const counts =
+          basisData && (basisData.studentCount !== undefined || basisData.sampleCount !== undefined)
+            ? ` (${basisData.studentCount ?? 0} enrolled · ${basisData.sampleCount ?? 0} samples)`
+            : "";
+        if (emptyText) {
+          emptyText.textContent = `${basisData?.reason || "Enroll at least 2 face samples to launch the Matrix Inspector."}${counts}`;
+        }
+      }
       return;
     }
     empty?.classList.add("hidden");
@@ -381,22 +496,24 @@
     if (sel) {
       const prev = sel.value;
       sel.innerHTML = basisData.students
-        .map((s) => `<option value="${escapeText(s.roll_number)}">${escapeText(s.roll_number)} — ${escapeText(s.name)} (${s.sampleCount})</option>`)
+        .map((s) => `<option value="${escapeText(s.roll_number)}">${escapeText(s.name)} (${escapeText(s.roll_number)})</option>`)
         .join("");
       if (prev && basisData.students.some((s) => s.roll_number === prev)) {
         sel.value = prev;
+      } else if (basisData.students.length > 0) {
+        sel.value = basisData.students[0].roll_number;
       }
     }
 
     const slider = document.getElementById("insp-k-slider");
     if (slider) {
-      slider.max = String(Math.max(1, basisData.kMax));
-      if (Number(slider.value) > basisData.kMax) {
-        slider.value = String(basisData.kMax);
-      }
-      if (Number(slider.value) < 1) slider.value = "1";
+      const maxK = Math.max(1, Number(basisData.kMax || 1));
+      slider.max = String(maxK);
+      const clamped = Math.max(1, Math.min(maxK, Number(slider.value || maxK)));
+      slider.value = String(clamped);
     }
 
+    getK();
     updateStepperUI();
     renderAllStages();
   }
