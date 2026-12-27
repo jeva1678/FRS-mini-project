@@ -445,6 +445,14 @@
     document.getElementById("logout-btn")?.addEventListener("click", stopWalkthrough);
     window.addEventListener("pagehide", stopWalkthrough);
 
+    window.addEventListener("frs-dataset-changed", () => {
+      stopWalkthrough();
+      basisData = null;
+      if (activeView === "inspector" || activeView === "morph") {
+        ensureBasisLoaded(true);
+      }
+    });
+
     window.addEventListener("frs-k-changed", (evt) => {
       const k = Number(evt.detail && evt.detail.k);
       const slider = document.getElementById("insp-k-slider");

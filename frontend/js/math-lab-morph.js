@@ -462,6 +462,7 @@
 
     document.getElementById("logout-btn")?.addEventListener("click", stopMorphPlay);
     window.addEventListener("pagehide", stopMorphPlay);
+    window.addEventListener("frs-dataset-changed", stopMorphPlay);
 
     document.getElementById("morph-student-a")?.addEventListener("change", renderMorph);
     document.getElementById("morph-student-b")?.addEventListener("change", renderMorph);

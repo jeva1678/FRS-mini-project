@@ -2306,6 +2306,7 @@ async function loadStudents() {
           }
 
           showToast(`${name} (${rollUpper}) permanently deleted.`);
+          window.dispatchEvent(new CustomEvent("frs-dataset-changed", { detail: { action: "delete", roll: rollUpper } }));
           await loadStudents();
           await loadReviewAttendance();
           await loadMathLab();
