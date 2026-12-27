@@ -426,11 +426,32 @@
     getBasis: () => basisData,
     ensureBasisLoaded,
     renderGrayscaleCanvas,
+    stopWalkthrough,
   };
 
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".ml-subview-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchMathLabView(btn.getAttribute("data-ml-view")));
+    });
+
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.getAttribute("data-tab") !== "math-lab") {
+          stopWalkthrough();
+        }
+      });
+    });
+
+    document.getElementById("logout-btn")?.addEventListener("click", stopWalkthrough);
+    window.addEventListener("pagehide", stopWalkthrough);
+
+    window.addEventListener("frs-k-changed", (evt) => {
+      const k = Number(evt.detail && evt.detail.k);
+      const slider = document.getElementById("insp-k-slider");
+      if (slider && Number.isFinite(k) && Number(slider.value) !== k) {
+        slider.value = String(k);
+        renderAllStages();
+      }
     });
 
     document.querySelectorAll(".insp-step-btn").forEach((btn) => {
@@ -473,7 +494,13 @@
     });
 
     document.getElementById("insp-student-select")?.addEventListener("change", renderAllStages);
-    document.getElementById("insp-k-slider")?.addEventListener("input", renderAllStages);
+    document.getElementById("insp-k-slider")?.addEventListener("input", () => {
+      renderAllStages();
+      const slider = document.getElementById("insp-k-slider");
+      if (slider) {
+        window.dispatchEvent(new CustomEvent("frs-k-changed", { detail: { k: Number(slider.value), source: "inspector" } }));
+      }
+    });
     document.getElementById("insp-refresh-btn")?.addEventListener("click", () => ensureBasisLoaded(true));
   });
 })();
