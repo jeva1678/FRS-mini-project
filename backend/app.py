@@ -1130,24 +1130,25 @@ def api_attendance_recognize():
 @app.post("/api/attendance/mark")
 @login_required_api
 def api_attendance_mark():
-    """Mark attendance for a student today."""
+    """Mark attendance for a student today (IST). Returns explicit marked/alreadyMarked flags."""
     data = request.get_json(silent=True) or {}
     raw_id = data.get("student_id")
-    roll_no = str(data.get("roll_no", "")).strip()
+    roll_no = str(data.get("roll_no") or data.get("roll_number") or "").strip().upper()
 
     student_id = None
+    student = None
     if roll_no:
         student = get_student_by_roll(roll_no)
         if student is None:
-            return jsonify({"error": f"Student with roll number '{roll_no}' not found."}), 404
+            return jsonify({"ok": False, "error": f"Student with roll number '{roll_no}' not found."}), 404
         student_id = int(student["id"])
     else:
         if raw_id is None:
-            return jsonify({"error": "student_id or roll_no is required."}), 400
+            return jsonify({"ok": False, "error": "student_id or roll_no is required."}), 400
         try:
             student_id = int(raw_id)
         except (TypeError, ValueError):
-            return jsonify({"error": "student_id must be a valid integer."}), 400
+            return jsonify({"ok": False, "error": "student_id must be a valid integer."}), 400
 
     confidence = data.get("confidence")
     if confidence is not None:
@@ -1160,17 +1161,40 @@ def api_attendance_mark():
     try:
         record = mark_attendance(student_id, confidence=confidence, status=status)
         record.setdefault("roll_number", record.get("roll_no", ""))
+        return jsonify(
+            {
+                "ok": True,
+                "marked": True,
+                "alreadyMarked": False,
+                "record": record,
+                "summary": get_attendance_summary(),
+                "attendance": get_attendance_records(),
+            }
+        ), 201
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 409
-
-    return jsonify(
-        {
-            "ok": True,
-            "record": record,
-            "summary": get_attendance_summary(),
-            "attendance": get_attendance_records(),
-        }
-    ), 201
+        msg = str(exc)
+        if "already marked" in msg.lower():
+            existing_rows = get_today_attendance()
+            target_roll = str((student or {}).get("roll_no") or roll_no or "").strip().upper()
+            existing_record = next(
+                (r for r in existing_rows if str(r.get("roll_no") or "").strip().upper() == target_roll),
+                None,
+            )
+            if existing_record is not None:
+                existing_record.setdefault("roll_number", existing_record.get("roll_no", ""))
+            return jsonify(
+                {
+                    "ok": True,
+                    "marked": False,
+                    "alreadyMarked": True,
+                    "record": existing_record,
+                    "summary": get_attendance_summary(),
+                    "attendance": get_attendance_records(),
+                }
+            ), 200
+        return jsonify({"ok": False, "error": msg}), 400
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Database error marking attendance: {exc}"}), 500
 
 
 @app.get("/api/math/status")

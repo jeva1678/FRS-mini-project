@@ -494,6 +494,8 @@ window.saveAttendanceToBundle = saveAttendanceToBundle;
 window.saveLocalAttendanceRecords = saveLocalAttendanceRecords;
 window.loadSyncBundle = loadSyncBundle;
 window.syncModelToBackendIfNeeded = syncModelToBackendIfNeeded;
+window.getTodayIST = getLocalDateStr;
+window.normRoll = normRoll;
 
 function activateTab(tabKey) {
   const key = TAB_META[tabKey] ? tabKey : "enroll";
@@ -2683,8 +2685,20 @@ function drawAttendanceOverlays(faces, frameWidth, frameHeight) {
         pillText = "#022c22";
         line1 = `${face.name} (${face.roll_no}) · ${Number(face.confidence).toFixed(1)}%`;
         line2 = `d1 = ${distStr} ${cmpOp} ${threshStr} · Marked Present`;
+      } else if (face.saving_now) {
+        stroke = "#818cf8"; // Indigo (Saving in flight)
+        pillBg = "rgba(99, 102, 241, 0.92)";
+        pillText = "#eef2ff";
+        line1 = `${face.name} (${face.roll_no}) · Saving…`;
+        line2 = `d1 = ${distStr} ${cmpOp} ${threshStr}`;
+      } else if (face.save_failed) {
+        stroke = "#f87171"; // Red (Write failed — never label Already Marked)
+        pillBg = "rgba(220, 38, 38, 0.92)";
+        pillText = "#fef2f2";
+        line1 = `${face.name} (${face.roll_no}) · Save failed — retry`;
+        line2 = `d1 = ${distStr} ${cmpOp} ${threshStr}`;
       } else if (face.already_marked) {
-        stroke = "#14b8a6"; // Teal/Green (Already Marked Today)
+        stroke = "#14b8a6"; // Teal/Green (Verified Already Marked Today)
         pillBg = "rgba(20, 184, 166, 0.92)";
         pillText = "#042f2e";
         line1 = `${face.name} (${face.roll_no}) · Attendance Already Marked`;
@@ -3127,8 +3141,10 @@ async function runAttendanceTick() {
           displayFaces.push(displayFace);
           continue;
         }
+        const todayIST = getLocalDateStr();
         const locallyMarked = todayLocal.some(
           (r) =>
+            String(r.date || "").trim().slice(0, 10) === todayIST &&
             normRoll(r.roll_no || r.roll_number) === confirmedRoll &&
             String(r.status || "").toLowerCase() === "present"
         );
@@ -3152,6 +3168,7 @@ async function runAttendanceTick() {
         if (canAutoMark) {
           const submitRoll = attendanceScanMode === "single" ? targetRoll : confirmedRoll;
           markInFlight = true;
+          displayFace.saving_now = true;
           try {
             const markRes = await apiFetch("/api/attendance/mark", {
               method: "POST",
@@ -3161,7 +3178,14 @@ async function runAttendanceTick() {
                 status: "Present",
               }),
             });
-            if (markRes?.record) {
+            displayFace.saving_now = false;
+            if (markRes?.alreadyMarked === true) {
+              displayFace.already_marked = true;
+              displayFace.marked_now = false;
+              if (markRes.record) {
+                upsertLocalAttendanceRecords([markRes.record], false);
+              }
+            } else if (markRes?.marked === true && markRes?.record) {
               markRes.record.distance = displayFace.distance;
               newlyMarked.push(markRes.record);
               displayFace.marked_now = true;
@@ -3173,12 +3197,17 @@ async function runAttendanceTick() {
               if (mode !== "instant") {
                 resetBrowserLiveness(mode, mode === "blink" ? null : "turn_left");
               }
-              if (markRes.summary) renderReviewSummary(markRes.summary);
+            } else {
+              displayFace.save_failed = true;
+              appendSessionLog(`Save failed for ${submitRoll} — retry`, "error");
             }
+            if (markRes?.summary) renderReviewSummary(markRes.summary);
           } catch (markErr) {
-            if (String(markErr.message || "").toLowerCase().includes("already")) {
-              displayFace.already_marked = true;
-            }
+            displayFace.saving_now = false;
+            displayFace.save_failed = true;
+            const errMsg = String(markErr?.message || "Save failed — retry");
+            appendSessionLog(`Save failed for ${submitRoll}: ${errMsg}`, "error");
+            showToast(`Attendance save failed: ${errMsg}`, "error");
           } finally {
             markInFlight = false;
           }
@@ -3878,12 +3907,22 @@ document.getElementById("clear-attendance-btn")?.addEventListener("click", async
 
   btn.disabled = true;
   try {
-    await window.frsCloud?.clearAllAttendanceFromCloud?.();
+    if (window.frsCloud?.clearAllAttendanceFromCloud) {
+      await window.frsCloud.clearAllAttendanceFromCloud();
+    }
+    await apiFetch("/api/attendance/clear", { method: "DELETE" });
+
     saveLocalAttendanceRecords([]);
     saveAttendanceToBundle([]);
     seenAlreadyMarked.clear();
+    lastAutoMarkedRoll = null;
+    autoMarkCooldownUntil = 0;
+    multiFaceTracks = [];
+    markInFlight = false;
+    try {
+      sessionStorage.removeItem(ATTENDANCE_STORAGE_KEY);
+    } catch (_) {}
 
-    await apiFetch("/api/attendance/clear", { method: "DELETE" });
     const students = loadSyncBundle()?.students || [];
     const resetSummary = computeLocalReviewSummary([], students, getSelectedReviewDate());
     renderReviewSummary(resetSummary);
