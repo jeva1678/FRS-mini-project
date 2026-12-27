@@ -161,6 +161,16 @@ a.frs-btn-primary:active {
 #lab-transformed-canvas,
 #lab-eigenvalues-chart,
 #lab-eigenfaces-gallery,
+#insp-s1-canvas,
+#insp-s2-strip,
+#insp-s3-x,
+#insp-s3-mu,
+#insp-s3-phi,
+#insp-s5-orig,
+#insp-s5-recon,
+#morph-canvas-a,
+#morph-canvas-mix,
+#morph-canvas-b,
 .frs-glass-hud {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;

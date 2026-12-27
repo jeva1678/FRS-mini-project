@@ -992,3 +992,225 @@ class EigenfaceEngine:
                 }
             ],
         }
+
+    def _dataset_fingerprint(self) -> tuple:
+        """Return a lightweight fingerprint of enrolled dataset directories & mtimes."""
+        if not DATASET_DIR.exists():
+            return ()
+        entries = []
+        for student_dir in sorted(p for p in DATASET_DIR.iterdir() if p.is_dir()):
+            files = [p for p in student_dir.iterdir() if p.is_file() and (p.suffix.lower() in IMAGE_EXTENSIONS or p.suffix.lower() == ".npy")]
+            if not files:
+                continue
+            max_mtime = max(p.stat().st_mtime for p in files)
+            entries.append((student_dir.name.strip().upper(), len(files), round(max_mtime, 3)))
+        return tuple(entries)
+
+    def invalidate_inspector_cache(self) -> None:
+        """Clear cached inspector basis payload after dataset mutations."""
+        self._inspector_cache = None
+        self._inspector_cache_fp = None
+
+    def get_inspector_basis(self, students_meta: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Compute compact 64x64 PCA inspector basis & Turk-Pentland Gram data for Math Lab."""
+        import numpy as np
+        from PIL import Image
+
+        meta_map = students_meta or {}
+        fp = (
+            self._dataset_fingerprint(),
+            tuple(sorted((k, str(v.get("name", "")), str(v.get("department", ""))) for k, v in meta_map.items())),
+        )
+        cached = getattr(self, "_inspector_cache", None)
+        if cached is not None and getattr(self, "_inspector_cache_fp", None) == fp:
+            return cached
+
+        orig_h, orig_w = int(self.image_size[1]), int(self.image_size[0])
+        target_h = min(64, orig_h)
+        target_w = min(64, orig_w)
+        target_size = (target_w, target_h)
+        D = target_h * target_w
+
+        all_vectors: list = []
+        by_student: dict[str, list] = {}
+
+        if DATASET_DIR.exists():
+            for student_dir in sorted(p for p in DATASET_DIR.iterdir() if p.is_dir()):
+                roll = student_dir.name.strip().upper()
+                if not roll:
+                    continue
+                stu_vecs: list = []
+                img_files = sorted(
+                    p for p in student_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+                )
+                if img_files:
+                    for img_path in img_files:
+                        try:
+                            with Image.open(img_path) as im:
+                                gray = im.convert("L")
+                                if gray.size != target_size:
+                                    gray = gray.resize(target_size, Image.Resampling.LANCZOS)
+                                mat = np.asarray(gray, dtype=np.float64)
+                            vec = mat.reshape(-1)
+                            stu_vecs.append(vec)
+                            all_vectors.append(vec)
+                        except Exception:
+                            continue
+                else:
+                    npy_files = sorted(student_dir.glob("sample_*.npy"))
+                    for npy_path in npy_files:
+                        try:
+                            mat = np.load(str(npy_path)).astype(np.float64)
+                            pil_m = Image.fromarray(np.clip(mat, 0, 255).astype(np.uint8), mode="L")
+                            if pil_m.size != target_size:
+                                pil_m = pil_m.resize(target_size, Image.Resampling.LANCZOS)
+                            vec = np.asarray(pil_m, dtype=np.float64).reshape(-1)
+                            stu_vecs.append(vec)
+                            all_vectors.append(vec)
+                        except Exception:
+                            continue
+                if stu_vecs:
+                    by_student[roll] = stu_vecs
+
+        sample_count = len(all_vectors)
+        student_count = len(by_student)
+        if sample_count < 2:
+            result = {
+                "ready": False,
+                "reason": "Enroll at least 2 face samples to launch the Matrix Inspector.",
+                "studentCount": student_count,
+                "sampleCount": sample_count,
+            }
+            self._inspector_cache = result
+            self._inspector_cache_fp = fp
+            return result
+
+        # Data matrix X (M x D) and Mean Face mu
+        X = np.vstack(all_vectors).astype(np.float64)
+        M = int(X.shape[0])
+        mu = np.mean(X, axis=0)
+        A = X - mu
+
+        # Dual Gram matrix L = (1 / M) * A A^T  (matches existing PCA scaling by M)
+        L = (A @ A.T) / float(M)
+        eigvals_raw, eigvecs_L = np.linalg.eigh(L)
+        order = np.argsort(eigvals_raw)[::-1]
+        eigvals_sorted = np.maximum(eigvals_raw[order], 0.0)
+        eigvecs_L_sorted = eigvecs_L[:, order]
+
+        total_variance = float(np.sum(eigvals_sorted)) or 1.0
+        positive_indices = [i for i, val in enumerate(eigvals_sorted) if float(val) > 1e-8]
+        effective_rank = len(positive_indices)
+        k_max = min(effective_rank, 24)
+
+        eigenfaces_list: list = []
+        selected_eigvals: list[float] = []
+        for idx in positive_indices[:k_max]:
+            u = A.T @ eigvecs_L_sorted[:, idx]
+            norm = float(np.linalg.norm(u))
+            if norm <= 1e-8:
+                continue
+            eigenfaces_list.append(u / norm)
+            selected_eigvals.append(float(eigvals_sorted[idx]))
+
+        k_actual = len(eigenfaces_list)
+        if k_actual == 0:
+            result = {
+                "ready": False,
+                "reason": "Captured samples have zero variance. Re-enroll with clearer lighting.",
+                "studentCount": student_count,
+                "sampleCount": M,
+            }
+            self._inspector_cache = result
+            self._inspector_cache_fp = fp
+            return result
+
+        U_k = np.column_stack(eigenfaces_list)  # (D x k_actual), unit-norm columns
+
+        explained_ratio = [round(v / total_variance, 4) for v in selected_eigvals]
+        cumulative: list[float] = []
+        running = 0.0
+        for r in explained_ratio:
+            running = min(1.0, running + r)
+            cumulative.append(round(running, 4))
+
+        # Gram matrix preview (full MxM when M<=12, top-left 12x12 when M>12)
+        gram_dim_preview = min(M, 12)
+        gram_slice = L[:gram_dim_preview, :gram_dim_preview]
+        gram_preview = {
+            "size": gram_dim_preview,
+            "fullSize": M,
+            "isTruncated": bool(M > 12),
+            "matrix": [[round(float(val), 2) for val in row] for row in gram_slice],
+        }
+
+        full_cov_elements = int(D * D)
+        gram_elements = int(M * M)
+        reduction_factor = round(full_cov_elements / max(1, gram_elements), 1)
+
+        # Student payloads keyed by normalized roll_number
+        students_out: list[dict[str, Any]] = []
+        for roll in sorted(by_student.keys()):
+            vecs = by_student[roll]
+            mat_stu = np.vstack(vecs).astype(np.float64)
+            stu_mean = np.mean(mat_stu, axis=0)
+            stu_mean_weights = (stu_mean - mu) @ U_k
+
+            # Pick sample closest to student's mean face as representative sample
+            dists = np.linalg.norm(mat_stu - stu_mean, axis=1)
+            rep_idx = int(np.argmin(dists))
+            rep_vec = mat_stu[rep_idx]
+            rep_weights = (rep_vec - mu) @ U_k
+            rep_2d = rep_vec.reshape(target_h, target_w)
+            patch_h = min(8, target_h)
+            patch_w = min(8, target_w)
+            patch = [[int(round(float(v))) for v in row] for row in rep_2d[:patch_h, :patch_w]]
+
+            s_meta = meta_map.get(roll, {})
+            students_out.append(
+                {
+                    "roll_number": roll,
+                    "name": s_meta.get("name") or roll,
+                    "department": s_meta.get("department") or "Mathematics",
+                    "sampleCount": len(vecs),
+                    "meanFace": [round(float(v), 2) for v in stu_mean],
+                    "meanWeights": [round(float(w), 2) for w in stu_mean_weights],
+                    "representativeSample": [round(float(v), 2) for v in rep_vec],
+                    "representativeWeights": [round(float(w), 2) for w in rep_weights],
+                    "sampleMatrixPatch": patch,
+                    "sampleStats": {
+                        "min": round(float(rep_vec.min()), 2),
+                        "max": round(float(rep_vec.max()), 2),
+                        "mean": round(float(rep_vec.mean()), 2),
+                        "l2Norm": round(float(np.linalg.norm(rep_vec)), 2),
+                    },
+                }
+            )
+
+        result = {
+            "ready": True,
+            "shape": [target_h, target_w],
+            "sourceShape": [orig_h, orig_w],
+            "D": D,
+            "M": M,
+            "studentCount": student_count,
+            "effectiveRank": effective_rank,
+            "kMax": k_actual,
+            "turkPentland": {
+                "fullCovDim": [D, D],
+                "gramDim": [M, M],
+                "fullCovElements": full_cov_elements,
+                "gramElements": gram_elements,
+                "reductionFactor": reduction_factor,
+            },
+            "gramMatrixPreview": gram_preview,
+            "mu": [round(float(v), 2) for v in mu],
+            "eigenvalues": [round(v, 2) for v in selected_eigvals],
+            "explainedVarianceRatio": explained_ratio,
+            "cumulativeVariance": cumulative,
+            "eigenfaces": [[round(float(v), 4) for v in ef] for ef in eigenfaces_list],
+            "students": students_out,
+        }
+        self._inspector_cache = result
+        self._inspector_cache_fp = fp
+        return result

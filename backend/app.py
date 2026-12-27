@@ -1219,6 +1219,20 @@ def api_math_eigenfaces():
         return jsonify({"error": f"Could not render eigenfaces: {exc}"}), 500
 
 
+@app.get("/api/math-lab/inspector-basis")
+@login_required_api
+def api_math_lab_inspector_basis():
+    """Return compact pure-NumPy 64x64 PCA basis & Turk-Pentland data for Matrix Inspector & Morph."""
+    try:
+        students_map = get_students_map_by_roll()
+        payload = engine.get_inspector_basis(students_meta=students_map)
+        return jsonify(payload), 200
+    except ImportError as exc:
+        return jsonify({"error": f"Pillow/NumPy not installed: {exc}"}), 503
+    except Exception as exc:
+        return jsonify({"error": f"Could not compute inspector basis: {exc}"}), 500
+
+
 @app.route("/api/math-lab/reconstruct", methods=["GET", "POST"])
 @login_required_api
 def api_math_reconstruct():

@@ -973,6 +973,43 @@
 
         <!-- TAB 4: MATH LAB (EIGENFACES) -->
         <section id="panel-math-lab" class="tab-panel hidden space-y-6 pt-2">
+          <!-- Sub-View Segmented Bar -->
+          <div class="frs-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div class="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="Math Lab sub-views">
+              <button
+                type="button"
+                data-ml-view="overview"
+                role="tab"
+                aria-selected="true"
+                class="ml-subview-btn rounded-lg bg-gradient-to-r from-blue-700 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition"
+              >
+                Eigenfaces Overview
+              </button>
+              <button
+                type="button"
+                data-ml-view="inspector"
+                role="tab"
+                aria-selected="false"
+                class="ml-subview-btn rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900"
+              >
+                Matrix Inspector
+              </button>
+              <button
+                type="button"
+                data-ml-view="morph"
+                role="tab"
+                aria-selected="false"
+                class="ml-subview-btn rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900"
+              >
+                Face-Space Morph
+              </button>
+            </div>
+            <span class="font-mono-math text-[11px] font-medium text-slate-500">
+              Pure NumPy · Live Enrolled Dataset
+            </span>
+          </div>
+
+          <div id="ml-view-overview" class="space-y-6">
           <!-- KPI Strip -->
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div class="frs-card p-5">
@@ -1371,6 +1408,471 @@
               </div>
             </div>
           </div>
+          </div><!-- /ml-view-overview -->
+
+          <!-- SUB-VIEW 2: STEP-BY-STEP MATRIX INSPECTOR -->
+          <div id="ml-view-inspector" class="hidden space-y-5">
+            <!-- Top Controls Bar -->
+            <div class="frs-card p-5">
+              <div class="flex flex-wrap items-end justify-between gap-4">
+                <div class="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label for="insp-student-select" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                      Student (Roll No)
+                    </label>
+                    <select
+                      id="insp-student-select"
+                      class="min-w-[210px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-600"
+                    >
+                      <option value="">Loading students…</option>
+                    </select>
+                  </div>
+                  <div class="min-w-[190px]">
+                    <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <label for="insp-k-slider" class="font-semibold uppercase tracking-wider text-slate-600">
+                        Components (k)
+                      </label>
+                      <span id="insp-k-badge" class="font-mono-math font-bold text-indigo-700">k = 6</span>
+                    </div>
+                    <input id="insp-k-slider" type="range" min="1" max="15" step="1" value="6" class="math-slider w-full" />
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    id="insp-prev-btn"
+                    type="button"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    ← Prev Step
+                  </button>
+                  <button
+                    id="insp-next-btn"
+                    type="button"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    Next Step →
+                  </button>
+                  <button
+                    id="insp-play-btn"
+                    type="button"
+                    class="frs-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    <span id="insp-play-label">Play Walkthrough</span>
+                  </button>
+                  <button
+                    id="insp-refresh-btn"
+                    type="button"
+                    title="Reload basis from server"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Reload
+                  </button>
+                </div>
+              </div>
+
+              <!-- 6-Stage Clickable Stepper -->
+              <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" role="tablist" aria-label="Matrix Inspector stages">
+                <button type="button" data-insp-step="1" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">01</span>
+                  <span class="font-semibold">Image Matrix I</span>
+                </button>
+                <button type="button" data-insp-step="2" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">02</span>
+                  <span class="font-semibold">Column Vector x</span>
+                </button>
+                <button type="button" data-insp-step="3" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">03</span>
+                  <span class="font-semibold">Centered φ = x−μ</span>
+                </button>
+                <button type="button" data-insp-step="4" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">04</span>
+                  <span class="font-semibold">Turk–Pentland</span>
+                </button>
+                <button type="button" data-insp-step="5" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">05</span>
+                  <span class="font-semibold">Projection w</span>
+                </button>
+                <button type="button" data-insp-step="6" class="insp-step-btn rounded-xl border px-3 py-2 text-left text-xs transition">
+                  <span class="block font-mono-math text-[10px] font-bold">06</span>
+                  <span class="font-semibold">Distance Race</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Empty / Loading State -->
+            <div id="insp-empty" class="frs-card border-dashed px-6 py-12 text-center">
+              <p id="insp-empty-text" class="text-sm font-semibold text-slate-700">
+                Loading real enrolled PCA basis…
+              </p>
+              <p class="mt-1 text-xs text-slate-500">
+                Enroll at least 2 face samples to inspect matrices, Turk–Pentland reduction, projections, and Euclidean distances.
+              </p>
+            </div>
+
+            <!-- Active Stages Container -->
+            <div id="insp-stages-wrap" class="hidden space-y-5">
+              <!-- STAGE 1: Image Matrix I -->
+              <div data-insp-panel="1" class="insp-stage-panel frs-card p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 1 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Image Matrix I</h3>
+                    <p class="text-xs text-slate-500">Grayscale pixel intensity matrix (0 = black, 255 = white) with top-left 8×8 numeric slice.</p>
+                  </div>
+                  <div id="insp-s1-badges" class="flex flex-wrap gap-2 font-mono-math text-[11px]"></div>
+                </div>
+                <div class="mt-5 grid gap-6 lg:grid-cols-12">
+                  <div class="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-5">
+                    <canvas id="insp-s1-canvas" width="64" height="64" class="pixelated aspect-square w-full max-w-[240px] rounded-lg border border-slate-300 bg-black"></canvas>
+                    <p id="insp-s1-caption" class="mt-2.5 font-mono-math text-[11px] text-slate-600">64×64 Grayscale</p>
+                  </div>
+                  <div class="space-y-3 lg:col-span-7">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-slate-600">Top-Left 8×8 Pixel Patch</p>
+                      <span id="insp-s1-cell" class="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-0.5 font-mono-math text-[11px] font-semibold text-indigo-700">
+                        Hover or tap a cell
+                      </span>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <div id="insp-s1-patch" class="grid min-w-[280px] grid-cols-8 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono-math text-[11px]"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STAGE 2: Column Vector x -->
+              <div data-insp-panel="2" class="insp-stage-panel frs-card hidden p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 2 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Column Vector x ∈ ℝᴰ</h3>
+                    <p class="text-xs text-slate-500">Rows of image matrix I flatten sequentially into one column vector of length D = H × W.</p>
+                  </div>
+                  <span id="insp-s2-norm" class="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-mono-math text-xs font-semibold text-blue-700">
+                    ‖x‖₂ = —
+                  </span>
+                </div>
+                <div class="mt-5 grid gap-6 md:grid-cols-12">
+                  <div class="flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-4 md:col-span-4">
+                    <canvas id="insp-s2-strip" width="28" height="256" class="pixelated h-64 w-10 rounded border border-slate-300 bg-black"></canvas>
+                    <p id="insp-s2-dim" class="mt-2.5 font-mono-math text-[11px] text-slate-600">x ∈ ℝ⁴⁰⁹⁶</p>
+                  </div>
+                  <div class="rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono-math text-xs md:col-span-8">
+                    <p class="mb-3 font-sans text-xs font-semibold uppercase tracking-wider text-slate-600">Vector Entries [x₀, x₁, …, x_{D−1}]ᵀ</p>
+                    <div id="insp-s2-entries" class="space-y-1.5 text-slate-800"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STAGE 3: Mean-Centered phi = x - mu -->
+              <div data-insp-panel="3" class="insp-stage-panel frs-card hidden p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 3 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Mean-Centered Face φ = x − μ</h3>
+                    <p class="text-xs text-slate-500">Subtracting the class mean face μ isolates unique facial deviations.</p>
+                  </div>
+                  <div class="flex items-center gap-2 font-mono-math text-[11px] text-slate-600">
+                    <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-blue-600"></span>Negative</span>
+                    <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Zero</span>
+                    <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-red-600"></span>Positive</span>
+                  </div>
+                </div>
+                <div class="mt-5 grid gap-5 sm:grid-cols-3">
+                  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
+                    <p class="mb-2 text-xs font-bold text-slate-700">Student (x)</p>
+                    <canvas id="insp-s3-x" width="64" height="64" class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-slate-300 bg-black"></canvas>
+                  </div>
+                  <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-center">
+                    <p class="mb-2 text-xs font-bold text-amber-800">Mean Face (μ)</p>
+                    <canvas id="insp-s3-mu" width="64" height="64" class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-amber-300 bg-black"></canvas>
+                  </div>
+                  <div class="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 text-center">
+                    <p class="mb-2 text-xs font-bold text-indigo-800">Divergence (φ = x − μ)</p>
+                    <canvas id="insp-s3-phi" width="64" height="64" class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-indigo-300 bg-white"></canvas>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STAGE 4: Turk-Pentland Trick -->
+              <div data-insp-panel="4" class="insp-stage-panel frs-card hidden p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 4 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Turk–Pentland Trick: C = A Aᵀ vs L = Aᵀ A</h3>
+                    <p class="text-xs text-slate-500">
+                      Centered data matrix <strong>A = [φ₁, …, φ_M]</strong> (distinct from single image matrix I) enables solving the tiny M×M Gram matrix L instead of the massive D×D covariance matrix C.
+                    </p>
+                  </div>
+                  <span id="insp-s4-reduction" class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono-math text-xs font-bold text-emerald-700">
+                    —× smaller
+                  </span>
+                </div>
+                <div class="mt-5 grid gap-6 lg:grid-cols-12">
+                  <div class="space-y-4 lg:col-span-5">
+                    <div class="grid grid-cols-2 items-end gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <div class="text-center">
+                        <div class="mx-auto flex h-32 w-32 items-center justify-center rounded-lg border-2 border-rose-300 bg-rose-50 font-mono-math text-xs font-bold text-rose-700">
+                          C (D×D)
+                        </div>
+                        <p id="insp-s4-full-dim" class="mt-2 font-mono-math text-[11px] font-semibold text-slate-800">—</p>
+                        <p id="insp-s4-full-count" class="font-mono-math text-[10px] text-slate-500">— elements</p>
+                      </div>
+                      <div class="text-center">
+                        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-md border-2 border-emerald-500 bg-emerald-50 font-mono-math text-[10px] font-bold text-emerald-700">
+                          L
+                        </div>
+                        <p id="insp-s4-gram-dim" class="mt-2 font-mono-math text-[11px] font-semibold text-emerald-700">—</p>
+                        <p id="insp-s4-gram-count" class="font-mono-math text-[10px] text-slate-500">— elements</p>
+                      </div>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono-math text-xs text-slate-800">
+                      <p class="font-semibold text-indigo-700">uᵢ = (A vᵢ) / ‖A vᵢ‖₂</p>
+                      <p class="mt-1 font-sans text-[11px] text-slate-500">Eigenvectors vᵢ of L map directly to unit-length Eigenfaces uᵢ in ℝᴰ.</p>
+                    </div>
+                  </div>
+                  <div class="lg:col-span-7">
+                    <div class="mb-2 flex items-center justify-between">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-slate-600">Gram Matrix L Preview</p>
+                      <span id="insp-s4-trunc" class="font-mono-math text-[11px] text-slate-500"></span>
+                    </div>
+                    <div id="insp-s4-gram-wrap" class="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-2"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STAGE 5: Projection w = U_k^T (x - mu) -->
+              <div data-insp-panel="5" class="insp-stage-panel frs-card hidden p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 5 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Projection w = Uₖᵀ(x − μ) &amp; Reconstruction</h3>
+                    <p class="text-xs text-slate-500">Signed coordinates in Eigenface space reconstruct x̂ = μ + Σ wᵢ uᵢ directly in the browser.</p>
+                  </div>
+                  <div id="insp-s5-metrics" class="flex flex-wrap gap-2 font-mono-math text-[11px]"></div>
+                </div>
+                <div class="mt-5 grid gap-6 lg:grid-cols-12">
+                  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-7">
+                    <p class="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">Signed Weights w₁ … wₖ</p>
+                    <div id="insp-s5-weights" class="max-h-72 space-y-1.5 overflow-y-auto pr-1 font-mono-math text-[11px]"></div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3 lg:col-span-5">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                      <p class="mb-2 text-[11px] font-bold text-slate-700">Original (x)</p>
+                      <canvas id="insp-s5-orig" width="64" height="64" class="pixelated mx-auto aspect-square w-full rounded-lg border border-slate-300 bg-black"></canvas>
+                    </div>
+                    <div class="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-center">
+                      <p class="mb-2 text-[11px] font-bold text-indigo-700">Reconstructed (x̂)</p>
+                      <canvas id="insp-s5-recon" width="64" height="64" class="pixelated mx-auto aspect-square w-full rounded-lg border border-indigo-300 bg-black"></canvas>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STAGE 6: Distance Bar Race -->
+              <div data-insp-panel="6" class="insp-stage-panel frs-card hidden p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Stage 6 of 6</p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Distance Bar Race dⱼ = ‖w − wⱼ‖₂</h3>
+                    <p class="text-xs text-slate-500">Comparing the selected student&rsquo;s representative sample weight vector against every enrolled student&rsquo;s mean weight vector (truncated to k).</p>
+                  </div>
+                </div>
+                <div id="insp-s6-bars" class="mt-5 space-y-2.5"></div>
+              </div>
+            </div>
+          </div><!-- /ml-view-inspector -->
+
+          <!-- SUB-VIEW 3: FACE-SPACE MORPH SLIDER -->
+          <div id="ml-view-morph" class="hidden space-y-5">
+            <!-- Top Controls Bar -->
+            <div class="frs-card p-5">
+              <div class="flex flex-wrap items-end justify-between gap-4">
+                <div class="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label for="morph-student-a" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                      Student A (α = 0)
+                    </label>
+                    <select
+                      id="morph-student-a"
+                      class="min-w-[195px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-600"
+                    >
+                      <option value="">Loading students…</option>
+                    </select>
+                  </div>
+                  <button
+                    id="morph-swap-btn"
+                    type="button"
+                    title="Swap Student A and Student B"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                  >
+                    A ↔ B
+                  </button>
+                  <div>
+                    <label for="morph-student-b" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                      Student B (α = 1)
+                    </label>
+                    <select
+                      id="morph-student-b"
+                      class="min-w-[195px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-600"
+                    >
+                      <option value="">Loading students…</option>
+                    </select>
+                  </div>
+                  <div class="min-w-[175px]">
+                    <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <label for="morph-k-slider" class="font-semibold uppercase tracking-wider text-slate-600">
+                        Components (k)
+                      </label>
+                      <span id="morph-k-badge" class="font-mono-math font-bold text-indigo-700">k = 6</span>
+                    </div>
+                    <input id="morph-k-slider" type="range" min="1" max="15" step="1" value="6" class="math-slider w-full" />
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    id="morph-play-btn"
+                    type="button"
+                    class="frs-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    <span id="morph-play-label">Play Morph</span>
+                  </button>
+                  <button
+                    id="morph-refresh-btn"
+                    type="button"
+                    title="Reload basis from server"
+                    class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Reload
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Empty / Insufficient Data State -->
+            <div id="morph-empty" class="frs-card border-dashed px-6 py-12 text-center">
+              <p id="morph-empty-text" class="text-sm font-semibold text-slate-700">
+                Loading real enrolled PCA basis…
+              </p>
+              <p class="mt-1 text-xs text-slate-500">
+                Enroll at least 2 students to interpolate between identities in Eigenface space.
+              </p>
+            </div>
+
+            <!-- Active Morph Stage -->
+            <div id="morph-content" class="hidden space-y-5">
+              <div class="frs-card p-6">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div>
+                    <p class="font-mono-math text-[11px] font-semibold uppercase tracking-wider text-indigo-600">
+                      Linear Interpolation in ℝᵏ
+                    </p>
+                    <h3 class="mt-0.5 text-lg font-bold text-slate-900">Face-Space Morph Slider</h3>
+                    <p class="text-xs text-slate-500">
+                      Smoothly morph between two students&rsquo; mean projections: <code class="font-mono-math font-semibold text-indigo-700">w(α) = (1 − α)·w_A + α·w_B</code>
+                    </p>
+                  </div>
+                  <span
+                    id="morph-decision-pill"
+                    class="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-mono-math text-xs font-semibold text-indigo-700"
+                  >
+                    Midpoint
+                  </span>
+                </div>
+
+                <!-- 3-Canvas Comparison Row (Flat, Zero Blur) -->
+                <div class="mt-5 grid gap-5 sm:grid-cols-3">
+                  <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-center">
+                    <p id="morph-label-a" class="mb-2 truncate text-xs font-bold text-blue-800">Student A</p>
+                    <canvas
+                      id="morph-canvas-a"
+                      width="64"
+                      height="64"
+                      class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-blue-300 bg-black"
+                    ></canvas>
+                    <p class="mt-2 font-mono-math text-[11px] text-blue-700">α = 0.00 (x̂_A)</p>
+                  </div>
+
+                  <div class="rounded-xl border-2 border-indigo-400 bg-indigo-50/50 p-4 text-center">
+                    <p id="morph-label-mix" class="mb-2 text-xs font-bold text-indigo-900">Morphed Face x̂(α)</p>
+                    <canvas
+                      id="morph-canvas-mix"
+                      width="64"
+                      height="64"
+                      class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-indigo-400 bg-black"
+                    ></canvas>
+                    <p id="morph-alpha-readout" class="mt-2 font-mono-math text-[11px] font-bold text-indigo-800">α = 0.50</p>
+                  </div>
+
+                  <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-center">
+                    <p id="morph-label-b" class="mb-2 truncate text-xs font-bold text-emerald-800">Student B</p>
+                    <canvas
+                      id="morph-canvas-b"
+                      width="64"
+                      height="64"
+                      class="pixelated mx-auto aspect-square w-full max-w-[200px] rounded-lg border border-emerald-300 bg-black"
+                    ></canvas>
+                    <p class="mt-2 font-mono-math text-[11px] text-emerald-700">α = 1.00 (x̂_B)</p>
+                  </div>
+                </div>
+
+                <!-- Alpha Interpolation Slider & Presets -->
+                <div class="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label for="morph-alpha-slider" class="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Interpolation Factor (α)
+                    </label>
+                    <span id="morph-formula-live" class="font-mono-math text-xs font-semibold text-indigo-700">
+                      w(0.50) = 0.50·w_A + 0.50·w_B
+                    </span>
+                  </div>
+                  <input
+                    id="morph-alpha-slider"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value="0.5"
+                    class="math-slider w-full"
+                  />
+                  <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap gap-1.5">
+                      <button type="button" data-morph-alpha="0" class="morph-preset-btn rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-mono-math text-[11px] font-semibold text-blue-700 transition hover:bg-blue-50">0.00 (A)</button>
+                      <button type="button" data-morph-alpha="0.25" class="morph-preset-btn rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-math text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100">0.25</button>
+                      <button type="button" data-morph-alpha="0.5" class="morph-preset-btn rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-mono-math text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100">0.50</button>
+                      <button type="button" data-morph-alpha="0.75" class="morph-preset-btn rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-math text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100">0.75</button>
+                      <button type="button" data-morph-alpha="1" class="morph-preset-btn rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-mono-math text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-50">1.00 (B)</button>
+                    </div>
+                    <span id="morph-total-dist" class="font-mono-math text-[11px] text-slate-500">‖w_B − w_A‖₂ = —</span>
+                  </div>
+                </div>
+
+                <!-- Distance Telemetry Readout -->
+                <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div class="rounded-xl border border-blue-200 bg-blue-50/40 px-4 py-3">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-semibold text-blue-800">Distance to Student A</span>
+                      <span id="morph-dist-a" class="font-mono-math font-bold text-blue-900">—</span>
+                    </div>
+                    <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-blue-100">
+                      <div id="morph-bar-a" class="h-full bg-blue-600 transition-all duration-150" style="width: 50%"></div>
+                    </div>
+                  </div>
+                  <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 px-4 py-3">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-semibold text-emerald-800">Distance to Student B</span>
+                      <span id="morph-dist-b" class="font-mono-math font-bold text-emerald-900">—</span>
+                    </div>
+                    <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+                      <div id="morph-bar-b" class="h-full bg-emerald-600 transition-all duration-150" style="width: 50%"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div><!-- /ml-view-morph -->
         </section>
       </main>
     </div>
@@ -1439,5 +1941,7 @@
   <script src="/static/face-embedding-engine.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
   <script src="/js/dashboard.js"></script>
+  <script src="/js/math-lab-inspector.js" defer></script>
+  <script src="/js/math-lab-morph.js" defer></script>
 </body>
 </html>
